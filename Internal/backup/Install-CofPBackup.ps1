@@ -98,8 +98,17 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "`n== 3. Scheduled task ==" -ForegroundColor Cyan
-$action  = New-ScheduledTaskAction -Execute 'powershell.exe' `
-    -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -BackupRoot "{1}"' -f $ScriptPath, $BackupRoot)
+<# Absolute path to powershell.exe, and an explicit working directory.
+
+   Both matter. Launched bare as 'powershell.exe' with no working directory, the first
+   run on the VPS failed with 0xC0000142 (STATUS_DLL_INIT_FAILED) - the process never
+   initialised, so the script did not run at all and wrote no status.json. A task
+   running as SYSTEM in session 0 does not resolve a program name or inherit a current
+   directory the way an interactive shell does, and naming both removes the guesswork. #>
+$psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$action = New-ScheduledTaskAction -Execute $psExe `
+    -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -BackupRoot "{1}"' -f $ScriptPath, $BackupRoot) `
+    -WorkingDirectory (Split-Path -Parent $ScriptPath)
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 # StartWhenAvailable: if the server was off or busy at 00:45, run late rather than skip
 # the night entirely. A missed night is a night with no backup.
@@ -218,6 +227,7 @@ $codes = @{
     267014      = 'the last run was stopped by the user'
     2147943726  = 'LOGON FAILURE: that identity cannot log on non-interactively. If the account has a blank password this is expected - re-run this installer with -UseSystem.'
     2147942667  = 'the script path or working directory could not be found'
+    3221225794  = 'THE PROCESS COULD NOT START (0xC0000142, STATUS_DLL_INIT_FAILED). PowerShell never initialised, so the backup did not run and wrote no status.json. The task now names powershell.exe absolutely and sets a working directory, which is the usual cause under SYSTEM in session 0. If it persists, run Backup-CofP.ps1 by hand to confirm the script itself is fine, then see the note this installer prints at the end.'
     1           = 'the script ran and reported a failure - see status.json and the logs folder'
 }
 $u = [uint32] $info.LastTaskResult
@@ -252,6 +262,19 @@ NEXT, AND IT IS NOT OPTIONAL
   copy goes - pulling it down to acp-client is the safest direction, since the VPS then
   holds no credential that could be used to delete it - and do ONE full restore from a
   copy before trusting any of this.
+
+IF THE TASK STILL WILL NOT START
+  Run the script by hand first - that separates "the backup is broken" from "the task
+  cannot launch it", and gives you a real backup today either way:
+      powershell -ExecutionPolicy Bypass -File $ScriptPath
+  If the script works by hand but the task keeps failing to start, the remaining
+  options, cheapest first:
+    - give the account a real password and re-run this installer with -StorePassword
+      (worth doing anyway on an internet-facing server);
+    - let the node server schedule it. The server runs continuously as an account that
+      already satisfies both requirements - a console logon, so the blank-password
+      policy does not apply, and a SQL sysadmin. A daily timer in server.js would take
+      Task Scheduler out of the picture entirely.
 
 TO CHECK IT LATER
   Get-ScheduledTaskInfo -TaskName '$TaskName'        # when it last ran, and the result
