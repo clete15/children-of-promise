@@ -64,13 +64,22 @@
         }
 
         @media print {
-            body { background:white !important; -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
+            /* Reset the TEXT colour as well as the background. body.menu-page sets
+               color:var(--sp-text), which in dark mode is near-white — and the printed
+               menu is white paper. Every other part of the sheet (day headers, meal
+               labels, the banner, "Closed") carries its own explicit colour, so only
+               the food items inherited it and only they came out invisible, on screen
+               in print preview and on paper. A print stylesheet must not depend on
+               which screen theme happens to be active. */
+            body { background:white !important; color:#1f2937 !important; -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
             .site-header, .menu-controls, .header-back, .menu-body, .menu-header { display:none !important; }
             .menu-layout { display:none !important; }
             #printArea { display:block !important; }
         }
         #printArea { display:none; }
-        #printArea .print-sheet { page-break-after:always;padding:14px;font-family:Arial,sans-serif;max-height:100vh;overflow:hidden; }
+        /* Paper is white, so the sheet pins its own ink colour instead of inheriting
+           the page theme's. Children that set their own colour keep it. */
+        #printArea .print-sheet { page-break-after:always;padding:14px;font-family:Arial,sans-serif;max-height:100vh;overflow:hidden;color:#1f2937; }
         #printArea .print-sheet:last-child { page-break-after:auto; }
         #printArea .print-header { display:flex;align-items:center;justify-content:center;gap:20px;margin-bottom:12px; }
         #printArea .print-header img { width:120px;height:120px;margin-left:15px; }
@@ -78,7 +87,12 @@
         #printArea .print-subtitle { text-align:center;font-size:14px;color:#6b7280;margin-bottom:12px;font-weight:600;font-family:'Fredoka',sans-serif; }
         #printArea table { width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed; }
         #printArea th { background:#1e3a8a;color:white;padding:10px 6px;font-weight:700;text-transform:uppercase;font-size:11px;text-align:center;border:1px solid #1e3a8a; }
-        #printArea td { border:1px solid #d1d5db;padding:14px 8px;text-align:center;vertical-align:middle;font-size:12px;line-height:1.6; }
+        /* The food items. Explicit dark ink and a little weight: this is the one thing
+           on the sheet a parent actually reads, often off a wall or a fridge, and it
+           sits on a tinted seasonal cell. Font size stays 12px because .print-sheet is
+           capped at one page height with overflow hidden — growing it risks clipping a
+           row off the bottom. */
+        #printArea td { border:1px solid #d1d5db;padding:14px 8px;text-align:center;vertical-align:middle;font-size:12px;line-height:1.6;color:#1f2937;font-weight:600; }
         #printArea .meal-label { background:#f1f5f9;font-weight:800;color:#1e3a8a;text-align:center;width:100px;font-size:11px;text-transform:uppercase; }
         #printArea .holiday-cell { background:#f0fdf4;color:#16a34a;font-weight:700;font-size:14px; }
     </style>
