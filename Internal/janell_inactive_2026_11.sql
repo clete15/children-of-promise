@@ -1,5 +1,18 @@
 USE CofPMillstadt;
 
+/* STEP 1's second query uses an XML data type method (.value) to list the staff in a
+   room, and SQL Server refuses those unless these SET options are right. sqlcmd - which
+   is what both SSMS-via-this-file and the portal SQL box end up using - leaves ARITHABORT
+   OFF, so without this the query fails with "SELECT failed because the following SET
+   options have incorrect settings". Harmless to set; required to run. */
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
+
 /* Mark Janell inactive — she is away and returns at the beginning of January 2027.
    -----------------------------------------------------------------------------
    Reversible by design. This is the same soft delete the staff portal's Delete
