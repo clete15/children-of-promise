@@ -77,9 +77,9 @@ function that returns `undefined`, so the feature read as "no data" with no erro
 
 - `isbe.html` `init()` — `weightedFiles` always `{}`, so every Weighted Eligibility cell
   showed "Create form" however many PDFs existed. Fixed.
-- `staff-portal.html` `loadClassroomData()` — `weRes` binds `CofpForms.loadSignatures`
-  instead of `/api/weighted-eligibility-files`, so `CLS_WEIGHTED` is always `{}`.
-  **Still outstanding.**
+- `staff-portal.html` `loadClassroomData()` — `weRes` bound `CofpForms.loadSignatures`
+  instead of `/api/weighted-eligibility-files`, so `CLS_WEIGHTED` was always `{}`.
+  Fixed: the promise is named `weightedP` and awaited directly, per the rule below.
 
 **Name the promise instead of counting holes:**
 

@@ -138,21 +138,43 @@ needs no migration. Files a PDF on save and auto-ticks `ParentInterview`.
 - **SSL Certificate** — ✅ Done (Let's Encrypt, auto-renews)
 - **Install SSMS locally** — ✅ Done
 - **Parent Interview Form** — ✅ Done (see the section above)
-- **`staff-portal.html` `loadClassroomData()` destructuring off-by-one** — `weRes` binds
-  `CofpForms.loadSignatures` instead of `/api/weighted-eligibility-files`, so
-  `CLS_WEIGHTED` is always `{}`. Harmless today (the weighted pill was moved off the
-  classroom card) but it is a live landmine. Fix by naming the promise — see
-  `sql-reads.md`. Same bug was fixed in `isbe.html`.
+- **`staff-portal.html` `loadClassroomData()` destructuring off-by-one** — ✅ Done. The
+  promise is named (`weightedP`) and awaited directly instead of counting commas, so
+  `CLS_WEIGHTED` loads. Same bug, same fix, as `isbe.html`. See `sql-reads.md`.
+- **A room's teachers had two sources** — ✅ Done (Nov 2026). `dimClassrooms.TeacherDescription`
+  was a hand-typed copy of the staff room links and drifted: room 3 read
+  "Megan / New Teacher" long after Lindsey took it, and that text printed on parent
+  permission slips. Nothing reads or writes that column now; a room's teachers are the
+  `Staff` rows linked to it (`RoomNumber` = slot 1, `SecondaryRoomNumber` = slot 2),
+  resolved by `roomTeacherCaptions()` in `server.js`. The column is orphaned in the
+  table — do not start using it again.
 - **`ChildFiles` has 71 `WeightedEligibility/generated` rows for ~17 children** — the
   backfill re-indexed repeatedly. `indexWeightedEligibilityDoc` now DELETEs before
   INSERTing so it will not grow further, but the existing duplicates are still there and
-  inflate every `/api/child-files` payload. Worth a one-off cleanup keeping the newest
-  row per child.
+  inflate every `/api/child-files` payload. Cleanup written and awaiting a run:
+  `Internal/childfiles_dedupe_weighted_2026_11.sql` (STEP 1 lists, STEP 2 deletes).
+- **Megan's wage changes mid-year** — $18.10 now, **$20.73 from 1 Jan 2027**. The
+  Personnel Activity sheet holds ONE wage per person (`doc.rates`, on the sheet itself,
+  not the Staff record) and a change only affects months calculated after it is saved.
+  So the wage must be edited on the FY2026 sheet **on or just after 1 Jan**, before
+  January is calculated: earlier months then keep $18.10 and January onward uses $20.73.
+  Editing it early would recalculate Oct–Dec at the new rate and contradict payroll.
+  A date-effective wage would remove the deadline; not built.
 - **Pre-enrollment → Parent Interview crosswalk** — ✅ Done. Deferred piece: nothing
   maps `ChildStartDate`; `Score`/`WaitlistStatus` are deliberately excluded.
 - **Cloudflare / transfer domain from Wix** — blocked by a registrar lock
   (`clientUpdateProhibited`), not by Wix refusing. Ask Wix support to unlock if ever wanted.
   SSL was done directly on the server instead, so there is no pressing need. See Domain & DNS above.
-- **Server documents folder has no backup** — OneDrive was doing this invisibly and no longer
-  will. Check the (second) GoDaddy account for snapshot backups. A snapshot restores the whole
-  machine, so it is a poor way to recover one file — file-level backup wanted too.
+- **Nothing on the VPS is backed up** — OneDrive was quietly covering the documents
+  folder and no longer does. Two gaps, and the second is the bigger one:
+  - `C:\app\Internal\documents` (scanned evidence: parent interviews, income proof,
+    report cards, signed forms).
+  - **The database.** SQL Server Express `CofPMillstadt` has no backup job at all. If
+    the VPS is lost, every ISBE record, screening score, parent interview and staff
+    credential goes with it. The documents are at least re-scannable from paper; the
+    database is not.
+  Requirements for any fix: the copy must live OFF the VPS (a GoDaddy snapshot of the
+  same machine does not survive losing the machine or the account), must keep versions
+  (so an overwrite or ransomware does not propagate), must be encrypted since it is
+  children's PII, and the restore must be file-level and actually tested once.
+  Not built. See the Backup section below once it is.
