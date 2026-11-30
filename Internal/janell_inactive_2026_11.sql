@@ -1,18 +1,5 @@
 USE CofPMillstadt;
 
-/* STEP 1's second query uses an XML data type method (.value) to list the staff in a
-   room, and SQL Server refuses those unless these SET options are right. sqlcmd - which
-   is what both SSMS-via-this-file and the portal SQL box end up using - leaves ARITHABORT
-   OFF, so without this the query fails with "SELECT failed because the following SET
-   options have incorrect settings". Harmless to set; required to run. */
-SET ANSI_NULLS ON;
-SET ANSI_PADDING ON;
-SET ANSI_WARNINGS ON;
-SET ARITHABORT ON;
-SET CONCAT_NULL_YIELDS_NULL ON;
-SET QUOTED_IDENTIFIER ON;
-SET NUMERIC_ROUNDABORT OFF;
-
 /* Mark Janell inactive — she is away and returns at the beginning of January 2027.
    -----------------------------------------------------------------------------
    Reversible by design. This is the same soft delete the staff portal's Delete
@@ -53,17 +40,20 @@ SELECT Id, Name, ISNULL(CAST(Active AS INT), 1) AS Active,
  WHERE Name LIKE N'%Janell%'
  ORDER BY Name;
 
--- Rooms that would be left with no active teacher if she goes inactive.
+/* How many OTHER active staff each of her rooms has. A zero means that room shows no
+   teacher at all once she is inactive.
+
+   Written as a plain count on purpose. This was a FOR XML PATH concatenation listing
+   the names, and it failed outright with "SET options have incorrect settings:
+   'QUOTED_IDENTIFIER'" - XML data type methods need SET options that sqlcmd does not
+   supply, and setting them is parse-time so it needs its own batch. Not worth it for a
+   nicer-looking list. */
 SELECT c.RoomNumber, c.Room,
-       ISNULL(STUFF((
-           SELECT N', ' + s2.Name
-             FROM Staff s2
-            WHERE (s2.RoomNumber = c.RoomNumber OR s2.SecondaryRoomNumber = c.RoomNumber)
-              AND ISNULL(s2.Active, 1) = 1
-              AND s2.Name NOT LIKE N'%Janell%'
-            ORDER BY s2.Id
-              FOR XML PATH(''), TYPE
-       ).value('.', 'NVARCHAR(MAX)'), 1, 2, ''), N'*** nobody else ***') AS OtherActiveStaff
+       (SELECT COUNT(*)
+          FROM Staff s2
+         WHERE (s2.RoomNumber = c.RoomNumber OR s2.SecondaryRoomNumber = c.RoomNumber)
+           AND ISNULL(s2.Active, 1) = 1
+           AND s2.Name NOT LIKE N'%Janell%') AS OtherActiveStaff
   FROM dimClassrooms c
  WHERE EXISTS (SELECT 1 FROM Staff s
                 WHERE s.Name LIKE N'%Janell%'
@@ -75,11 +65,16 @@ SELECT c.RoomNumber, c.Room,
    room list above. Keyed on the Id from STEP 1 rather than the name, so a second
    "Janell" could never be caught by accident — put her Id in place of 0 below. */
 
+/* STEP 1 on 29 Nov 2026 returned: Id 6, Janell Poenitske, Active 1, room 7
+   (2 & 3 Year Olds INCCRA). She is the only active staff member linked to room 7, so
+   that room will show no teacher until someone is linked to it. Her Id is filled in
+   below; it is still commented out so that opening this file cannot change anything. */
+
 -- UPDATE Staff
 --    SET Active = 0,
 --        InactiveDate = CONVERT(NVARCHAR(10), GETDATE(), 23),   -- yyyy-mm-dd
 --        UpdatedAt = GETDATE()
---  WHERE Id = 0;        -- <<< her Id from STEP 1
+--  WHERE Id = 6;        -- Janell Poenitske
 
 /* ── STEP 3: prove it ─────────────────────────────────────────────────────────
    A POST /api/sql batch reports success even when a statement inside it failed,

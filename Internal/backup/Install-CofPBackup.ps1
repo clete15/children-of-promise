@@ -47,6 +47,12 @@ param(
     [string] $At          = '00:45',
     # The SQL Express service identity. The default is right for a stock instance
     # named SQLEXPRESS; check Services if your instance has a different name.
+    <# Passed through to the nightly run. Mirror is right once the document folders are
+       big: the library measured 1.76 GB and zipped to 1.6 GB, so 14 nightly zips would
+       be ~22 GB of near-identical copies. Mirror copies only what changed into one
+       folder and never deletes from it, so a file removed by mistake is still there. #>
+    [ValidateSet('Zip','Mirror')]
+    [string] $FilesMode = 'Mirror',
     [string] $SqlService  = 'NT SERVICE\MSSQL$SQLEXPRESS',
     [string] $RunAsUser   = "$env:USERDOMAIN\$env:USERNAME",
     [string] $SqlInstance = 'localhost\SQLEXPRESS',
@@ -107,7 +113,7 @@ Write-Host "`n== 3. Scheduled task ==" -ForegroundColor Cyan
    directory the way an interactive shell does, and naming both removes the guesswork. #>
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $action = New-ScheduledTaskAction -Execute $psExe `
-    -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -BackupRoot "{1}"' -f $ScriptPath, $BackupRoot) `
+    -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -BackupRoot "{1}" -FilesMode {2}' -f $ScriptPath, $BackupRoot, $FilesMode) `
     -WorkingDirectory (Split-Path -Parent $ScriptPath)
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 # StartWhenAvailable: if the server was off or busy at 00:45, run late rather than skip
