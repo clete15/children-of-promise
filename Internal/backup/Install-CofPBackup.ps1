@@ -18,16 +18,25 @@
 
       4. Runs it once, immediately, so you find out now rather than in six months.
 
-    WHICH ACCOUNT THE TASK RUNS AS
-      It needs to be an account that is a sysadmin in SQL Express, because the backup
-      connects with a trusted connection (-E), exactly as the application does. The
-      account you log into the VPS with already qualifies - the node server uses -E
-      successfully when you start it. So this installs the task to run as YOU, with
-      "run whether the user is logged on or not", and Windows will ask for that
-      password once to store it.
+    WHICH ACCOUNT THE TASK RUNS AS, AND WHY NO PASSWORD IS ASKED FOR
+      The backup connects to SQL with a trusted connection (-E), exactly as the
+      application does, so it has to run as an identity SQL trusts.
 
-      SYSTEM is deliberately not used: on SQL Server 2012 and later it is not a
-      sysadmin by default, so the task would install cleanly and then fail every night.
+      It does NOT ask for a password. The first version did, and that failed outright:
+      the VPS administrator account has no password, and Windows refuses to register a
+      "run whether the user is logged on or not" task with an empty one
+      ("0x8007052e", logon failure). Three identities are tried in order, and the
+      first two need no password at all:
+
+        1. S4U ("service for user") as the account running this script. Windows issues
+           the task a local token without storing a credential. Enough for local disk
+           and a local SQL connection, which is all this needs. Preferred, because it
+           keeps the same identity that already works.
+        2. NT AUTHORITY\SYSTEM. Also passwordless. SYSTEM is not necessarily a SQL
+           sysadmin on SQL Server 2012+, so step 3b checks and prints the exact GRANT
+           to run if it is short of rights - db_backupoperator on this one database,
+           which is the least it can be given.
+        3. A stored password, only if you pass -StorePassword.
 #>
 
 [CmdletBinding()]
@@ -40,6 +49,19 @@ param(
     # named SQLEXPRESS; check Services if your instance has a different name.
     [string] $SqlService  = 'NT SERVICE\MSSQL$SQLEXPRESS',
     [string] $RunAsUser   = "$env:USERDOMAIN\$env:USERNAME",
+    [string] $SqlInstance = 'localhost\SQLEXPRESS',
+    [string] $Database    = 'CofPMillstadt',
+    <# Run the task as NT AUTHORITY\SYSTEM. USE THIS IF THE ACCOUNT HAS NO PASSWORD.
+       Windows ships with "Accounts: limit local account use of blank passwords to
+       console logon only" ENABLED, which blocks every non-console logon for a
+       blank-password account - including a scheduled task, S4U or stored-password
+       alike. S4U may still REGISTER and then fail to run each night with a logon
+       error, which looks like a working install. SYSTEM is a built-in service
+       identity that policy does not apply to, so it sidesteps the whole problem. #>
+    [switch] $UseSystem,
+    # Ask for a password and store it with the task. Only useful if the account
+    # actually has one.
+    [switch] $StorePassword,
     [switch] $SkipFirstRun
 )
 
@@ -90,12 +112,85 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
     Write-Host "  replaced the existing task"
 }
 
-Write-Host "  Windows will now ask for $RunAsUser's password, to store it for the task." -ForegroundColor Yellow
-$cred = Get-Credential -UserName $RunAsUser -Message 'Password for the account the nightly backup runs as'
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
-    -RunLevel Highest -User $cred.UserName -Password $cred.GetNetworkCredential().Password `
-    -Description 'Nightly verified backup of CofPMillstadt and the document folders. See Internal/backup/Backup-CofP.ps1.' | Out-Null
-Write-Host "  registered '$TaskName' daily at $At as $($cred.UserName)"
+$desc = 'Nightly verified backup of CofPMillstadt and the document folders. See Internal/backup/Backup-CofP.ps1.'
+$registeredAs = $null
+
+function Try-Register([string] $label, $principal) {
+    try {
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+            -Settings $settings -Principal $principal -Description $desc -ErrorAction Stop | Out-Null
+        Write-Host "  registered as $label" -ForegroundColor Green
+        return $true
+    } catch {
+        Write-Host "  $label refused: $($_.Exception.Message)" -ForegroundColor DarkYellow
+        return $false
+    }
+}
+
+if ($StorePassword) {
+    # Only on request, and only useful if the account HAS a password.
+    $cred = Get-Credential -UserName $RunAsUser -Message 'Password for the account the nightly backup runs as'
+    if (-not $cred -or [string]::IsNullOrEmpty($cred.GetNetworkCredential().Password)) {
+        throw 'No password supplied. Re-run without -StorePassword to use a passwordless identity instead.'
+    }
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
+        -RunLevel Highest -User $cred.UserName -Password $cred.GetNetworkCredential().Password `
+        -Description $desc | Out-Null
+    $registeredAs = $cred.UserName
+    Write-Host "  registered with a stored password as $registeredAs" -ForegroundColor Green
+}
+elseif ($UseSystem) {
+    $p = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    if (Try-Register 'NT AUTHORITY\SYSTEM (no password stored)' $p) { $registeredAs = 'NT AUTHORITY\SYSTEM' }
+    else { throw 'Could not register the task as SYSTEM. Is this PowerShell elevated?' }
+}
+else {
+    # 1. S4U: the same identity, no stored credential. Enough for local disk + local SQL.
+    $p1 = New-ScheduledTaskPrincipal -UserId $RunAsUser -LogonType S4U -RunLevel Highest
+    if (Try-Register "$RunAsUser (no password stored)" $p1) { $registeredAs = $RunAsUser }
+    else {
+        # 2. SYSTEM: also passwordless. Step 3b checks its SQL rights.
+        $p2 = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        if (Try-Register 'NT AUTHORITY\SYSTEM (no password stored)' $p2) { $registeredAs = 'NT AUTHORITY\SYSTEM' }
+        else { throw 'Could not register the task passwordlessly. Re-run with -StorePassword, using an account that has a password.' }
+    }
+}
+Write-Host "  '$TaskName' runs daily at $At as $registeredAs"
+
+Write-Host "`n== 3b. Does that identity have rights to back up the database? ==" -ForegroundColor Cyan
+<# Checked BEFORE the first run, because this is the one failure that would otherwise
+   look like a working install. Asked of SQL itself rather than assumed: SYSTEM is a
+   sysadmin on some SQL Express installs and not on others, and guessing either way
+   produces a job that installs cleanly and fails every night. #>
+if ($registeredAs -eq 'NT AUTHORITY\SYSTEM') {
+    $probe = Join-Path $env:TEMP 'cofp_rights.sql'
+    Set-Content -Path $probe -Encoding UTF8 -Value @"
+SET NOCOUNT ON;
+SELECT CASE
+    WHEN SUSER_ID(N'NT AUTHORITY\SYSTEM') IS NULL THEN 'NO_LOGIN'
+    WHEN ISNULL(IS_SRVROLEMEMBER(N'sysadmin', N'NT AUTHORITY\SYSTEM'), 0) = 1 THEN 'SYSADMIN'
+    ELSE 'LOGIN_ONLY' END;
+"@
+    $r = (& $env:ComSpec /c "`"C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\sqlcmd.exe`" -S $SqlInstance -E -h -1 -W -i `"$probe`"" 2>&1) -join "`n"
+    Remove-Item $probe -ErrorAction SilentlyContinue
+
+    if ($r -match 'SYSADMIN') { Write-Host '  SYSTEM is already a SQL sysadmin - nothing to grant.' -ForegroundColor Green }
+    else {
+        Write-Host '  SYSTEM cannot back up the database yet. Run this ONCE in SSMS (or the portal SQL box):' -ForegroundColor Yellow
+        Write-Host ""
+        if ($r -match 'NO_LOGIN') { Write-Host "    CREATE LOGIN [NT AUTHORITY\SYSTEM] FROM WINDOWS;" -ForegroundColor White }
+        Write-Host "    USE [$Database];" -ForegroundColor White
+        Write-Host "    IF USER_ID(N'NT AUTHORITY\SYSTEM') IS NULL CREATE USER [NT AUTHORITY\SYSTEM] FOR LOGIN [NT AUTHORITY\SYSTEM];" -ForegroundColor White
+        Write-Host "    ALTER ROLE db_backupoperator ADD MEMBER [NT AUTHORITY\SYSTEM];" -ForegroundColor White
+        Write-Host ""
+        Write-Host '  That grants the right to back up THIS database and nothing else - not sysadmin.' -ForegroundColor Yellow
+        Write-Host '  The first run below will fail until it is done; re-run the task afterwards.' -ForegroundColor Yellow
+    }
+}
+else {
+    Write-Host "  Running as $registeredAs, the same account whose trusted connection the"
+    Write-Host "  application already uses, so the rights it needs are the rights it has."
+}
 
 if ($SkipFirstRun) {
     Write-Host "`nFirst run skipped. Start it by hand with: Start-ScheduledTask -TaskName '$TaskName'" -ForegroundColor Yellow
@@ -110,6 +205,24 @@ while ((Get-ScheduledTask -TaskName $TaskName).State -eq 'Running' -and $spin -l
     Start-Sleep -Seconds 5; $spin++; Write-Host '.' -NoNewline
 }
 Write-Host ''
+
+<# Report what Task Scheduler itself thinks happened, BEFORE looking at status.json.
+   A task that could not log on never runs the script at all, so status.json would be
+   missing or stale and the real reason - a logon failure - would go unnamed. These are
+   the codes that actually come up. #>
+$info = Get-ScheduledTaskInfo -TaskName $TaskName
+$codes = @{
+    0           = 'success'
+    267009      = 'still running'
+    267011      = 'has not run yet'
+    267014      = 'the last run was stopped by the user'
+    2147943726  = 'LOGON FAILURE: that identity cannot log on non-interactively. If the account has a blank password this is expected - re-run this installer with -UseSystem.'
+    2147942667  = 'the script path or working directory could not be found'
+    1           = 'the script ran and reported a failure - see status.json and the logs folder'
+}
+$u = [uint32] $info.LastTaskResult
+$meaning = if ($codes.ContainsKey([int64]$u)) { $codes[[int64]$u] } else { "see Task Scheduler (0x{0:X8})" -f $u }
+Write-Host ("  Task Scheduler result: 0x{0:X8} - {1}" -f $u, $meaning)
 
 $statusFile = Join-Path $BackupRoot 'status.json'
 if (Test-Path $statusFile) {
