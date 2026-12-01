@@ -4370,7 +4370,25 @@ const PICC_ITEMS = [
             'B. References to the IELG are evident in classroom lesson plans'
         ],
         guidance: 'To be in compliance the child activities in the lesson plans must carry IELG references.',
-        evidence: 'Classroom lesson plans, curriculum documentation.'
+        /* One line per PI room's lesson plan (CB3.B), the plan showing family involvement,
+           and the curriculum identification (CB3.A). The last line carries `source`: the
+           page in Handouts/ that IS that document, offered as "Open handout" on the line —
+           print it to PDF, complete the three deliberate blanks (edition, subscription
+           evidence, signature), and Upload it on the same line. The handout cannot be
+           filed for you: it lives in the code repository, the evidence lives in the
+           library on the server, and the monitor needs the completed, signed PDF.
+           Labels drive the [code] tags — leave them alone once files are filed. */
+        evidenceTypes: [
+            'Infant/Toddler Lesson Plan',
+            'Toddler Lesson Plan',
+            '2s Lesson Plan',
+            'PI Lesson Plan with Family Involvement Pictures',
+            { label: 'Curriculum Identification',
+              source: { href: '/staff/handouts/CB3A-Curriculum-Identification.html',
+                        label: 'Open handout',
+                        tip: 'The CB3.A curriculum identification sheet. Print to PDF, fill in the three blanks, then Upload it on this line.' } }
+        ],
+        evidence: 'Infant/toddler, toddler and 2s lesson plans, the PI lesson plan with family involvement pictures, and the curriculum identification.'
     },
     {
         num: 'CB4', title: 'Staff to classroom ratios',
@@ -5373,7 +5391,10 @@ function evidenceTypesFor(item) {
     if (Array.isArray(item.evidenceTypes) && item.evidenceTypes.length) {
         return item.evidenceTypes.map(function (t) {
             var label = typeof t === 'string' ? t : t.label;
-            return { label: label, code: (t && t.code) || evidenceTypeCode(label) };
+            // `source`: an optional page that IS this document (a Handouts/ sheet), shown
+            // on the line as a link so the document and its upload sit together.
+            return { label: label, code: (t && t.code) || evidenceTypeCode(label),
+                     source: (t && typeof t === 'object' && t.source) || null };
         });
     }
     if (!item.evidence) return [];
@@ -5425,10 +5446,16 @@ function evidenceListHtml(item, program) {
             + '<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
             + 'onchange="uploadEvidenceType(\'' + item.num + '\',\'' + t.code + '\',\'' + program + '\',this)"></label>';
         var m = evidenceMsgs[item.num + '|' + t.code];
+        /* The line's source document, if it has one — a same-origin page under /staff/,
+           so the new tab keeps the sign-in (no rel="noopener"; see the PICC library link). */
+        var src = (t.source && /^\/staff\//.test(String(t.source.href || '')))
+            ? '<a class="picc-ev-up" style="text-decoration:none;" href="' + escapeHtml(t.source.href) + '" target="_blank" '
+              + 'title="' + escapeHtml(t.source.tip || '') + '">' + escapeHtml(t.source.label || 'Open') + '</a>'
+            : '';
         return '<li class="picc-ev-row' + (on ? ' on' : '') + '">'
             + '<span class="picc-ev-tick">' + tickChar + '</span>'
             + '<span class="picc-ev-label">' + escapeHtml(t.label) + '</span>'
-            + up
+            + src + up
             + '<span class="picc-ev-msg" id="evmsg_' + item.num + '_' + t.code + '"'
             + (m ? ' style="color:' + m.colour + '"' : '') + '>'
             + (m ? escapeHtml(m.text) : '') + '</span>'
