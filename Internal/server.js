@@ -2,6 +2,8 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
+// Static responses are gzipped — see sendStatic(). Node built-in, no dependency added.
+const zlib = require('zlib');
 const { execSync } = require('child_process');
 // Used for the document editor's JWT signing and its one-time file keys.
 const crypto = require('crypto');
@@ -91,6 +93,81 @@ function noStoreFor(filePath) {
     return (ext === '.html' || ext === '.js')
         ? { 'Cache-Control': 'no-cache, must-revalidate' }
         : {};
+}
+
+/* Text types worth compressing. Images, PDFs and Office files are already compressed
+   containers — gzipping them burns CPU to add bytes. */
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt', '.xml']);
+/* Below about a packet there is nothing to win and the gzip header can make it bigger. */
+const COMPRESS_MIN_BYTES = 1024;
+
+/* Send a static file: compressed when the browser accepts it, and with a validator so a
+   repeat load can be answered 304 instead of resending the whole body.
+
+   WHY THIS EXISTS — the pages here are big. isbe.html alone is ~360 KB, and one load of
+   the PI roster pulls ~530 KB of HTML and scripts.
+
+   noStoreFor() above asks the browser to revalidate .html and .js before reusing them,
+   and that intent is right: a deploy has to reach everyone without anybody being told to
+   hard refresh. But those responses carried NO ETag and NO Last-Modified. A browser told
+   "check before you reuse" with nothing to check against cannot do anything except
+   fetch the file again — so every single page load re-downloaded all ~530 KB, in full,
+   uncompressed. The cache header was doing the opposite of its purpose.
+
+   Two things fix it, and neither changes what anyone sees:
+     - a validator, so the revalidation returns 304 with an empty body;
+     - gzip, so a first load (or the load after a deploy) is roughly a fifth of the bytes.
+
+   Deploy behaviour is deliberately UNCHANGED: must-revalidate still forces the check on
+   every load, so new code is picked up as immediately as it was before. This only stops
+   the check from costing a full re-download.
+
+   The ETag is the file's size and mtime, not a hash of its contents. Hashing 360 KB on
+   every request to avoid sending it is a bad trade, and mtime changes on deploy anyway
+   because a git checkout rewrites the file. Weak (W/) because it is not byte-exact. */
+function sendStatic(req, res, filePath, data, extraHeaders) {
+    const ext = path.extname(filePath).toLowerCase();
+    const headers = Object.assign(
+        { 'Content-Type': MIME[ext] || 'text/plain' },
+        extraHeaders || {});
+
+    // Validator. Best-effort: if stat fails we simply send the body as before.
+    let etag = null;
+    try {
+        const st = fs.statSync(filePath);
+        etag = 'W/"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
+    } catch (e) { /* no validator, no 304 — still correct, just not cheap */ }
+
+    if (etag) {
+        headers['ETag'] = etag;
+        const seen = req.headers['if-none-match'];
+        if (seen && seen.split(',').some(t => t.trim() === etag)) {
+            /* 304 must not carry a body or a Content-Length for one. Keep the cache
+               headers so the next load revalidates on the same terms. */
+            res.writeHead(304, headers);
+            return res.end();
+        }
+    }
+
+    const accepts = String(req.headers['accept-encoding'] || '');
+    if (COMPRESSIBLE.has(ext) && data.length >= COMPRESS_MIN_BYTES && /\bgzip\b/.test(accepts)) {
+        let gz;
+        try { gz = zlib.gzipSync(data, { level: 6 }); }
+        catch (e) { gz = null; }   // fall through to uncompressed rather than fail the request
+        if (gz && gz.length < data.length) {
+            headers['Content-Encoding'] = 'gzip';
+            // Tells any cache in front of us that the answer depends on the request header.
+            headers['Vary'] = 'Accept-Encoding';
+            headers['Content-Length'] = gz.length;
+            res.writeHead(200, headers);
+            return res.end(gz);
+        }
+    }
+
+    // Lets the browser tell a finished response from a stalled one.
+    headers['Content-Length'] = data.length;
+    res.writeHead(200, headers);
+    return res.end(data);
 }
 
 const COLS = ['Last_Name','First_Name','Birth_date','Start_Date','City_Town','Days_Old',
@@ -11383,10 +11460,7 @@ ELSE
         console.log('[PUBLIC]', url, '->', filePath);
         fs.readFile(filePath, (err, data) => {
             if (err) { console.error('[PUBLIC 404]', filePath); res.writeHead(404); return res.end('Not found'); }
-            res.writeHead(200, Object.assign(
-                { 'Content-Type': MIME[path.extname(filePath)] || 'text/plain' },
-                noStoreFor(filePath)));
-            res.end(data);
+            sendStatic(req, res, filePath, data, noStoreFor(filePath));
         });
         return;
     }
@@ -11396,8 +11470,7 @@ ELSE
         const rootIndex = path.join(__dirname, '..', 'index.html');
         fs.readFile(rootIndex, (err, data) => {
             if (err) { res.writeHead(404); return res.end('Not found'); }
-            res.writeHead(200, Object.assign({ 'Content-Type': 'text/html' }, noStoreFor('index.html')));
-            res.end(data);
+            sendStatic(req, res, rootIndex, data, noStoreFor('index.html'));
         });
         return;
     }
@@ -11408,8 +11481,7 @@ ELSE
         fs.readFile(parentPage, (err, data) => {
             if (err) { res.writeHead(404); return res.end('Not found'); }
             // No-store so parents always get the current page, not a stale cached copy.
-            res.writeHead(200, Object.assign({ 'Content-Type': 'text/html' }, noStoreFor('parent.html')));
-            res.end(data);
+            sendStatic(req, res, parentPage, data, noStoreFor('parent.html'));
         });
         return;
     }
@@ -11460,10 +11532,7 @@ ELSE
         const filePath = path.join(__dirname, '..', 'PAS', subPath);
         fs.readFile(filePath, (err, data) => {
             if (err) { res.writeHead(404); return res.end('Not found'); }
-            res.writeHead(200, Object.assign(
-                { 'Content-Type': MIME[path.extname(filePath)] || 'text/plain' },
-                noStoreFor(filePath)));
-            res.end(data);
+            sendStatic(req, res, filePath, data, noStoreFor(filePath));
         });
         return;
     }
@@ -11499,8 +11568,11 @@ ELSE
         const filePath = path.join(__dirname, subPath);
         fs.readFile(filePath, (err, data) => {
             if (err) { res.writeHead(404); return res.end('Not found'); }
-            res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'text/plain' });
-            res.end(data);
+            /* No noStoreFor here, deliberately — images and stylesheets are the two
+               things that rarely change and are not what breaks after a deploy, so they
+               stay freely cacheable. sendStatic still gives them an ETag, so even a
+               revalidating browser gets a 304 rather than the bytes. */
+            sendStatic(req, res, filePath, data);
         });
         return;
     }
@@ -11516,10 +11588,7 @@ ELSE
         if (!filePath.startsWith(HANDOUTS_DIR)) { res.writeHead(403); return res.end('Forbidden'); }
         fs.readFile(filePath, (err, data) => {
             if (err) { res.writeHead(404); return res.end('Not found'); }
-            res.writeHead(200, Object.assign(
-                { 'Content-Type': MIME[path.extname(filePath)] || 'text/plain' },
-                noStoreFor(filePath)));
-            res.end(data);
+            sendStatic(req, res, filePath, data, noStoreFor(filePath));
         });
         return;
     }
@@ -11529,10 +11598,9 @@ ELSE
         const filePath = path.join(__dirname, subPath);
         fs.readFile(filePath, (err, data) => {
             if (err) { res.writeHead(404); return res.end('Not found'); }
-            res.writeHead(200, Object.assign(
-                { 'Content-Type': MIME[path.extname(filePath)] || 'text/plain' },
-                noStoreFor(filePath)));
-            res.end(data);
+            /* The hot path: this is what serves isbe.html (~360 KB) and
+               staff-portal.html (~257 KB) with their scripts. */
+            sendStatic(req, res, filePath, data, noStoreFor(filePath));
         });
         return;
     }
@@ -11542,8 +11610,7 @@ ELSE
     const extFile = path.join(EXTERNAL_DIR, extPath);
     fs.readFile(extFile, (err, data) => {
         if (err) { res.writeHead(404); return res.end('Not found'); }
-        res.writeHead(200, { 'Content-Type': MIME[path.extname(extFile)] || 'text/plain' });
-        res.end(data);
+        sendStatic(req, res, extFile, data);
     });
 }
 
