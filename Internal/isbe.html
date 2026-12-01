@@ -476,6 +476,15 @@
                       background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:1px 8px;white-space:nowrap; }
         .picc-ev-up:hover { background:#dbeafe; }
         .picc-ev-up input { display:none; }
+        /* Upload feedback on the row you clicked, not at the foot of the card. */
+        .picc-ev-msg { flex-basis:100%;padding-left:22px;font-size:0.68rem;font-weight:600;color:#6b7280; }
+        .picc-ev-msg:empty { display:none; }
+        .picc-ev-row { flex-wrap:wrap; }
+        /* The library could not be read, so the rows below cannot be trusted either way. */
+        .picc-ev-fault { margin:5px 0 3px;padding:6px 9px;border-radius:6px;font-size:0.7rem;
+                         background:#fef2f2;border:1px solid #fecaca;color:#991b1b; }
+        .picc-ev-fault a { color:#991b1b;font-weight:700; }
+        .picc-ev-checking { color:#94a3b8;font-style:italic; }
         /* Real documents from the library, resolved by item number so folder
            renames between years do not break the link. */
         .picc-docs { margin-top:10px;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden; }
@@ -5080,6 +5089,11 @@ function childFieldJumps(item) {
    convenience laid on top. */
 var docIndex = null;
 var docIndexState = 'idle';   // idle | loading | ready | failed
+var docIndexError = '';       // why the last read failed, shown on the cards
+/* The last upload result per evidence row, keyed "<num>|<code>". Kept outside the markup
+   because a successful upload re-reads the library and re-renders every card, which
+   would otherwise wipe the very message saying the upload worked. */
+var evidenceMsgs = {};
 // Which program the cached index belongs to. The PI and PFA panels are never
 // shown at once, so one cache is enough — but it must reload when the tab
 // changes, or PFA items would be matched against PI folders and find nothing.
@@ -5146,13 +5160,27 @@ function loadDocIndex(program) {
         docIndex = null;
         docIndexState = 'idle';
     }
-    if (docIndexState === 'loading' || docIndexState === 'ready') return;
+    /* 'failed' is sticky: every render of the roster and both compliance panels calls
+       this, so if a failure were retried automatically the re-render below (which is
+       what makes the failure visible) would call straight back in and loop. A retry is
+       an explicit act instead — retryDocIndex(), an upload, the child-files drawer and a
+       program switch all reset the state to 'idle' first. */
+    if (docIndexState === 'loading' || docIndexState === 'ready' || docIndexState === 'failed') return;
     docIndexProgram = program;
     docIndexState = 'loading';
+    docIndexError = '';
     // Both programmes read from their single living folder now; the server resolves it
     // from the programme alone (no visit year), so item numbers still line up per section.
     var indexQS = 'program=' + encodeURIComponent(program);
-    fetch('/api/doc-index?' + indexQS)
+    /* WITH credentials. This was a bare fetch(), the only API call on the page that sent
+       none, and /api/doc-index is behind checkClassroomAuth — so it answered 401 on every
+       single load. The catch below swallowed that silently, which meant the library never
+       loaded on this page at all: no evidence row could ever turn blue, the item cards
+       never listed their files, and an upload that WORKED looked exactly like one that did
+       nothing, because the re-read that should have turned its row blue failed too. */
+    fetch('/api/doc-index?' + indexQS, {
+        headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {}
+    })
         .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
         .then(function (d) {
             docIndex = d;
@@ -5171,9 +5199,26 @@ function loadDocIndex(program) {
                 openChildFiles(currentChildFilesId);
             }
         })
-        .catch(function () {
+        .catch(function (e) {
             docIndexState = 'failed';
+            docIndexError = (e && e.message) || 'unknown error';
+            /* Loud, and visible. A library that will not load must not pass for a library
+               with nothing in it: every evidence row reads "not uploaded" either way, and
+               that is a claim about a READ, not about the folder (see sql-reads.md). Re-
+               render once so the cards can say so; 'failed' being sticky above is what
+               stops this re-render from looping back into another fetch. */
+            console.error('[DOC INDEX] could not read the document library; evidence will '
+                + 'show as not uploaded until this is fixed:', docIndexError);
+            if (activeComplianceProgram === 'piCompliance'
+                || activeComplianceProgram === 'pfaCompliance') loadCompliance();
         });
+}
+
+/* Explicit retry from the "couldn't read the library" note on a card. */
+function retryDocIndex(program) {
+    docIndexState = 'idle';
+    docIndex = null;
+    loadDocIndex(program);
 }
 
 /* ── Per-evidence-type upload + on-file state ─────────────────────────────────
@@ -5240,13 +5285,32 @@ function evidenceListHtml(item, program) {
             + 'Upload'
             + '<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
             + 'onchange="uploadEvidenceType(\'' + item.num + '\',\'' + t.code + '\',\'' + program + '\',this)"></label>';
+        var m = evidenceMsgs[item.num + '|' + t.code];
         return '<li class="picc-ev-row' + (on ? ' on' : '') + '">'
             + '<span class="picc-ev-tick">' + tickChar + '</span>'
             + '<span class="picc-ev-label">' + escapeHtml(t.label) + '</span>'
-            + up + '</li>';
+            + up
+            + '<span class="picc-ev-msg" id="evmsg_' + item.num + '_' + t.code + '"'
+            + (m ? ' style="color:' + m.colour + '"' : '') + '>'
+            + (m ? escapeHtml(m.text) : '') + '</span>'
+            + '</li>';
     }).join('');
-    return '<div class="picc-evidence-hint"><strong>Evidence</strong>'
-        + ' <span style="color:#94a3b8;">— upload each type; it turns blue once on file</span>'
+
+    /* Never let a failed read pass for "nothing uploaded". If the library could not be
+       read, every row below looks un-uploaded whether or not its file is on disk — so
+       say that plainly, above the rows, instead of letting someone re-upload a document
+       that is already filed. */
+    var note = '';
+    if (docIndexState === 'failed') {
+        note = '<div class="picc-ev-fault">Couldn\u2019t read the document library ('
+            + escapeHtml(docIndexError || 'unknown error') + '), so these show as not '
+            + 'uploaded whether or not they are. '
+            + '<a href="#" onclick="event.preventDefault();retryDocIndex(\'' + program + '\')">Try again</a></div>';
+    }
+    var sub = (docIndexState === 'loading' || docIndexState === 'idle')
+        ? ' <span class="picc-ev-checking">— checking the library\u2026</span>'
+        : ' <span style="color:#94a3b8;">— upload each type; it turns blue once on file</span>';
+    return '<div class="picc-evidence-hint"><strong>Evidence</strong>' + sub + note
         + '<ul class="picc-ev-list">' + rows + '</ul></div>';
 }
 
@@ -5257,11 +5321,21 @@ function evidenceListHtml(item, program) {
 function uploadEvidenceType(num, code, program, input) {
     var file = input.files && input.files[0];
     if (!file) return;
-    var status = document.getElementById('up_' + num);
+    /* Report on the ROW that was clicked. The only status line used to be a small span at
+       the very foot of the card — on CB2 that is below the whole licence panel, nowhere
+       near the Upload button — so a working upload looked like nothing had happened.
+       The message is also remembered in evidenceMsgs, because a successful upload re-reads
+       the library and re-renders the card, which would otherwise erase it. */
+    var key = num + '|' + code;
     var say = function (text, colour) {
-        if (!status) return;
-        status.textContent = text;
-        status.style.color = colour || '#6b7280';
+        colour = colour || '#6b7280';
+        evidenceMsgs[key] = { text: text, colour: colour };
+        [document.getElementById('evmsg_' + num + '_' + code), document.getElementById('up_' + num)]
+            .forEach(function (el) {
+                if (!el) return;
+                el.textContent = text;
+                el.style.color = colour;
+            });
     };
     say('Uploading ' + file.name + '\u2026');
     var fd = new FormData();
@@ -5273,19 +5347,32 @@ function uploadEvidenceType(num, code, program, input) {
         method: 'POST',
         headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {},
         body: fd
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (res) {
-        if (!res.ok || !res.j.success) {
-            say(res.j && res.j.error ? res.j.error : 'Upload failed', '#b91c1c');
+    }).then(function (r) {
+        /* Not every failure is JSON: checkAuth answers 401 with plain-text "Unauthorized",
+           and r.json() throwing on that used to land in the catch below as "no connection"
+           — the wrong diagnosis, and the one that sends someone checking the wifi. Read
+           the body as text and only parse it if it is JSON. */
+        return r.text().then(function (t) {
+            var j = null;
+            try { j = t ? JSON.parse(t) : null; } catch (e) { j = null; }
+            return { ok: r.ok, status: r.status, j: j };
+        });
+    }).then(function (res) {
+        if (res.status === 401) {
+            say('Not authorised \u2014 your sign-in has expired. Sign in again and retry.', '#b91c1c');
             return;
         }
-        say('Filed as ' + res.j.name, '#166534');
+        if (!res.ok || !res.j || !res.j.success) {
+            say((res.j && res.j.error) || ('Upload failed (HTTP ' + res.status + ')'), '#b91c1c');
+            return;
+        }
+        say('\u2713 Filed as ' + res.j.name, '#166534');
         input.value = '';
         // Re-read the library so the type flips to blue straight away.
         docIndexState = 'idle';
         docIndex = null;
         loadDocIndex(program === 'PFA' ? 'PFA' : 'PI');
-      }).catch(function () { say('Upload failed \u2014 no connection', '#b91c1c'); });
+      }).catch(function () { say('Upload failed \u2014 no connection to the server', '#b91c1c'); });
 }
 
 /* Every indexed file whose folder maps to this checklist item. An item number
