@@ -4349,11 +4349,18 @@ const PICC_ITEMS = [
            program, so that document does not exist for us and its upload row could never
            turn blue — a permanently unsatisfiable line on the card reads as an item we
            are failing. Sub-item B below still records that the reviewer asks about EHS
-           alignment "if applicable", because that is their checklist, not ours. */
-        evidence: 'DCFS license, ExceleRate award letter and report dates.',
-        // Renders the site-level DCFS license panel (number + effective/expiry +
-        // countdown) inside this item. The license is not a per-year value.
-        licensePanel: true
+           alignment "if applicable", because that is their checklist, not ours.
+
+           Two lines, as the office keeps them. "DCFS License" must stay spelled exactly
+           so: its code is "dcfs-license", the tag the licence already on file carries.
+
+           No licence-details panel here any more (licensePanel removed, Dec 2026): the
+           number and dates are printed on the licence itself, which is the evidence the
+           monitor reads, so typing them in again was double entry. The stored values and
+           the panel code remain — PFA Item 8 still uses the panel. The CB2 status pill
+           now comes from its evidence lines (evidenceLinesPill). */
+        evidenceTypes: ['DCFS License', 'Staff Education Reports'],
+        evidence: 'DCFS license, staff education reports.'
     },
     {
         num: 'CB3', title: 'Research-based curriculum aligned to the IELG',
@@ -5461,6 +5468,24 @@ function evidenceListHtml(item, program) {
         + '<ul class="picc-ev-list">' + rows + '</ul></div>';
 }
 
+/* Status pill for an item that has its OWN evidence lines (an explicit evidenceTypes
+   list, e.g. CB1, CB2): how many of those lines have a file on them. Returns null for
+   any other item, which then keeps the status it always had.
+
+   Only explicit lists count. An item whose lines are merely split out of its prose
+   `evidence` sentence was never designed as a checklist of separate documents, so
+   "2 of 5" there would be a grade nobody set. And it waits for the library to load:
+   until then it says "checking", never a confident "0 of 8" (sql-reads.md). */
+function evidenceLinesPill(item) {
+    if (!Array.isArray(item.evidenceTypes) || !item.evidenceTypes.length) return null;
+    if (docIndexState === 'failed') return statusPill('info', 'library not readable');
+    if (docIndexState !== 'ready') return statusPill('none', 'checking files\u2026');
+    var types = evidenceTypesFor(item);
+    var have = types.filter(function (t) { return evidenceTypeOnFile(item.num, t.code); }).length;
+    if (have === types.length) return statusPill('ok', 'all ' + have + ' on file');
+    return statusPill('open', have + ' of ' + types.length + ' on file');
+}
+
 /* Put an existing file under one of the item's evidence lines.
 
    A line turns blue only when a file carries its "[code]" tag, so filing means renaming
@@ -6189,6 +6214,8 @@ function renderPfaChecklistSection(data) {
             var pillPfa = lsPfa.state === 'ok' ? 'ok' : lsPfa.state === 'expiring' ? 'open'
                 : lsPfa.state === 'expired' ? 'expired' : 'none';
             status = statusPill(pillPfa, 'Licence ' + lsPfa.text);
+        } else if (evidenceLinesPill(item)) {
+            status = evidenceLinesPill(item);
         } else {
             status = data[key] ? statusPill('ok', 'evidence recorded') : statusPill('open', 'not recorded');
         }
@@ -6332,6 +6359,8 @@ function renderPiccItem(item, data) {
         var ls = licenseStatus();
         var pill = ls.state === 'ok' ? 'ok' : ls.state === 'expiring' ? 'open' : ls.state === 'expired' ? 'expired' : 'none';
         status = statusPill(pill, 'License ' + ls.text);
+    } else if (evidenceLinesPill(item)) {
+        status = evidenceLinesPill(item);
     } else {
         status = data[key] ? statusPill('ok', 'evidence recorded') : statusPill('open', 'not recorded');
     }
