@@ -1241,19 +1241,30 @@
         // IS the single required upload.)
         var childIsPI = String(student.PFA_PI_na || '').trim().toUpperCase() === 'PI';
         var questRequired = childIsPI;
+        /* Name the instrument from the FIELD. This modal is shared by the ASQ-3 and the
+           ASQ:SE-2, so a hardcoded "ASQ" in these labels is wrong every time the ASE
+           opens — which is exactly how an ASE screening ended up asking for the ASQ.
+           ChildForms.screeningTool is the one source; screeningNeeds() phrases the chip
+           tooltips from it too, so the chip and the modal always agree. */
+        var cfTool = ChildForms();
+        var qTool = (cfTool && cfTool.screeningTool)
+            ? cfTool.screeningTool(scrField)
+            : ((scrField === 'BegASQ' || scrField === 'EndASQ') ? 'ASQ' : 'ASE');
         var qSection = document.getElementById('scrQuestSection');
         var qHeading = document.getElementById('scrQuestHeading');
         var qNote = document.getElementById('scrQuestNote');
+        var qBtn = document.getElementById('scrQuestBtn');
         if (qHeading) qHeading.textContent = questRequired
-            ? 'Upload the ASQ (required)'
-            : 'Upload the ASQ (optional)';
+            ? 'Upload the ' + qTool + ' (required)'
+            : 'Upload the ' + qTool + ' (optional)';
         if (qNote) qNote.textContent = questRequired
-            ? 'Upload the completed ASQ (PDF or a clear photo). For a PI child '
+            ? 'Upload the completed ' + qTool + ' (PDF or a clear photo). For a PI child '
                 + 'this column turns green only when this is uploaded, the scores are entered '
                 + 'below, and the summary is signed by both the parent and staff.'
             : 'Optional. The scored summary below completes the screening on its own. You can '
-                + 'still attach the completed ASQ (PDF or image) to keep it in the '
+                + 'still attach the completed ' + qTool + ' (PDF or image) to keep it in the '
                 + 'child\u2019s folder \u2014 but it is not required.';
+        if (qBtn) qBtn.textContent = 'Upload ' + qTool;
         if (qSection) qSection.classList.toggle('scr-quest-required', questRequired);
         var qFile = document.getElementById('scrQuestFile');
         if (qFile) qFile.value = '';
@@ -1266,8 +1277,8 @@
         setUploadStatus('scrQuestStatus', existingQ
             ? { on: true, name: existingQ.name, relPath: existingQ.relPath }
             : null, questRequired
-                ? '\u26a0 Required \u2014 no ASQ uploaded yet.'
-                : 'Optional \u2014 no ASQ uploaded yet.');
+                ? '\u26a0 Required \u2014 no ' + qTool + ' uploaded yet.'
+                : 'Optional \u2014 no ' + qTool + ' uploaded yet.');
 
         try {
             var res = await apiFetch(yearQS('/api/screening/' + studentId + '?type=' + encodeURIComponent(type) + '&period=' + encodeURIComponent(period)));
@@ -1440,6 +1451,7 @@
             return;
         }
         var btn = document.getElementById('scrQuestBtn');
+        var btnLabel = btn ? btn.textContent : '';
         if (btn) { btn.disabled = true; btn.textContent = 'Uploading\u2026'; }
         if (statusEl) { statusEl.textContent = 'Uploading\u2026'; statusEl.style.color = '#64748b'; }
         try {
@@ -1450,7 +1462,10 @@
         } catch (e) {
             if (statusEl) { statusEl.textContent = '\u26a0 ' + e.message; statusEl.style.color = '#b91c1c'; }
         } finally {
-            if (btn) { btn.disabled = false; btn.textContent = 'Upload ASQ'; }
+            /* Restore the label we were given, not a retyped one: openScreening already
+               set it to "Upload ASQ" or "Upload ASE" from the field, and hardcoding
+               either here would rename the button mid-session on one of the two. */
+            if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
         }
     }
 
@@ -1743,10 +1758,14 @@
         // comes before the student info and the scores. For a PI child it is REQUIRED
         // (openScreening relabels it and the .scr-quest-required class gives it a bright
         // amber callout); the heading/note here are the defaults it overrides.
-        '<div class="pi-section" id="scrQuestSection"><h4 id="scrQuestHeading">Upload the ASQ</h4>',
-        '<div class="doc-note" id="scrQuestNote">Upload the completed ASQ (PDF or a clear photo). For a PI child the column turns green only when this is uploaded, the scores are entered below, and the summary is signed by both the parent and staff.</div>',
+        /* Defaults say "ASQ / ASE" rather than picking one. openScreening always
+           replaces all three with the right instrument, but if it ever does not, a
+           generic label is merely vague — naming one tool would be actively wrong on
+           the other screening. */
+        '<div class="pi-section" id="scrQuestSection"><h4 id="scrQuestHeading">Upload the ASQ / ASE</h4>',
+        '<div class="doc-note" id="scrQuestNote">Upload the completed ASQ / ASE (PDF or a clear photo). For a PI child the column turns green only when this is uploaded, the scores are entered below, and the summary is signed by both the parent and staff.</div>',
         '<div class="cls-upload-row"><input type="file" id="scrQuestFile" accept=".pdf,.jpg,.jpeg,.png">',
-        '<button type="button" class="pi-btn pi-btn-secondary" id="scrQuestBtn" onclick="CofpForms.uploadScreeningQuestionnaire()">Upload ASQ</button>',
+        '<button type="button" class="pi-btn pi-btn-secondary" id="scrQuestBtn" onclick="CofpForms.uploadScreeningQuestionnaire()">Upload ASQ / ASE</button>',
         '<span id="scrQuestStatus" class="cls-upload-status"></span></div></div>',
         '<div class="pi-section"><h4>Student &amp; Screening Info</h4><div class="pi-grid three">',
         '<div class="pi-field"><label>Child Name</label><div class="pi-value" id="scrChildName"></div></div>',

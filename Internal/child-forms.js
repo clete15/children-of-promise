@@ -403,6 +403,20 @@
         return s === 'form' || s === 'tick' || s === 'unknown';
     }
 
+    /* Which instrument a screening column is about: 'ASQ' (ASQ-3) or 'ASE' (ASQ:SE-2).
+
+       One place, because every label that names the tool has to agree with the column
+       it is sitting on, and they kept not agreeing. The screening MODAL is shared by
+       the ASQ and the ASE — same markup, same handlers, only the field differs — so any
+       hardcoded "ASQ" in it is wrong half the time it opens. That is how the ASE
+       screening came to have a heading reading "Upload the ASQ", a button reading
+       "Upload ASQ" and a status line reading "No ASQ uploaded yet", while the roster
+       chip beside it correctly said ASE. Name the tool from the field, never from the
+       markup. */
+    function screeningTool(field) {
+        return (field === 'BegASQ' || field === 'EndASQ') ? 'ASQ' : 'ASE';
+    }
+
     /* What a screening column already has and what it still needs, as two lists of
        plain phrases ready to drop into a sentence.
 
@@ -414,7 +428,7 @@
 
        `tool` is ASQ or ASE, named from the field so the wording is right for both. */
     function screeningNeeds(studentId, field) {
-        var tool = (field === 'BegASQ' || field === 'EndASQ') ? 'ASQ' : 'ASE';
+        var tool = screeningTool(field);
         var parts = [
             ['the ' + tool + ' upload', !!screeningUpload(studentId, field)],
             ['the entered scores', hasForm(studentId, field)],
@@ -512,6 +526,7 @@
         hasSignature: hasSignature,
         state: state,
         isDone: isDone,
+        screeningTool: screeningTool,
         screeningNeeds: screeningNeeds,
         phraseList: phraseList,
         REPORT_CARDS: REPORT_CARDS,
