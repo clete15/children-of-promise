@@ -5667,6 +5667,9 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
             const rn = parseInt(roomNumber);
             const whereClause = isNaN(rn) ? `RoomNumber=${esc(roomNumber)}` : `RoomNumber=${rn}`;
             let sql = `UPDATE dimClassrooms SET ${fields.join(',')} WHERE ${whereClause}`;
+            // Staff ids unlinked from this room by this save, reported back so the editor
+            // can say so rather than leaving a removal to be inferred from a re-read.
+            let removedIds = [];
             /* Cascade a RENAME into the Staff name mirror. Staff link to a room by
                RoomNumber (the id), and Classroom is only a readable label; when the
                room's name changes here, refresh that label on every staff row linked
@@ -5679,28 +5682,94 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
                 sql += `;UPDATE Staff SET SecondaryClassroom=${esc(d.room)} WHERE SecondaryRoomNumber=${rn}`;
             }
 
-            /* Two-way sync (ADD-only, never auto-clear). The room editor sends the two
-               teacher slots as staff IDs: teacher1Id = this room is that person's
-               PRIMARY (RoomNumber), teacher2Id = this room is their SECONDARY
-               (SecondaryRoomNumber) — matching the Teacher 1 / Teacher 2 columns. Point
-               each person's link at this room, deriving the name mirror so it can't
-               drift.
+            /* Two-way sync. The room editor sends the two teacher slots as staff IDs:
+               teacher1Id = this room is that person's PRIMARY (RoomNumber), teacher2Id =
+               this room is their SECONDARY (SecondaryRoomNumber) — matching the
+               Teacher 1 / Teacher 2 columns. Point each person's link at this room,
+               deriving the name mirror so it can't drift.
 
-               Deliberately NOT the mirror image: clearing a slot does not wipe anyone's
-               link. Any number of staff may point at a room but a room shows only two,
-               so auto-clearing on removal could silently unassign someone a dropdown
-               swap didn't mean to touch. Clearing/moving a person's room stays an
-               explicit act on the staff card. IDs parsed to ints, so nothing a client
-               sends reaches SQL unescaped. */
+               CLEARING A SLOT NOW REMOVES THAT PERSON FROM THIS ROOM.
+
+               It used to be add-only: an empty dropdown sent null, `parseInt(null,10)`
+               gave NaN, the `!isNaN` guard skipped the UPDATE, and the request did
+               nothing at all. The person's RoomNumber still pointed here, so they kept
+               appearing as the room's teacher and kept appearing under this room on the
+               staff scheduler — while this page optimistically blanked the cell, so the
+               save looked like it had worked until the next read brought the name back.
+               A removal that silently does nothing is worse than one that refuses.
+
+               The original worry was real and is still respected: any number of staff may
+               point at a room while the editor shows only two, so a blunt
+               "clear everyone linked to this room" could unassign somebody these two
+               dropdowns were never showing. So this is deliberately narrow — it clears
+               ONLY the specific person who was displaced out of a slot, and only a link
+               that points at THIS room:
+
+                 - who was in each slot is re-derived server-side from the links
+                   themselves (roomTeacherCaptions), never taken from the client;
+                 - a person still named in either incoming slot is NOT displaced, so
+                   swapping Teacher 1 and Teacher 2 clears nobody;
+                 - both link columns are cleared for a displaced person, because the two
+                   slots do NOT map cleanly onto primary/secondary. teacher1Id/teacher2Id
+                   are just the first two of a merged list, so somebody shown in slot 2
+                   may well be linked by RoomNumber, and one person can legitimately hold
+                   both links to the same room. "Remove from this room" has to mean both,
+                   or removal appears to work and the person stays.
+                 - every statement is guarded `AND <link>=${rn}`, so it can never touch a
+                   link to a DIFFERENT room.
+
+               Only slots the caller actually sent are considered, so a partial save (a
+               rename, a capacity change) cannot displace anybody. IDs are parsed to ints,
+               so nothing a client sends reaches SQL unescaped. */
             if (!isNaN(rn)) {
                 const t1 = parseInt(d.teacher1Id, 10);
                 const t2 = parseInt(d.teacher2Id, 10);
-                if (!isNaN(t1)) {
+                const slotSent = k => Object.prototype.hasOwnProperty.call(d, k);
+
+                if (slotSent('teacher1Id') || slotSent('teacher2Id')) {
+                    const cur = roomTeacherCaptions();
+                    /* If the links cannot be read we do not know who is in the slots, so
+                       we cannot clear safely. Refuse rather than fall back to the old
+                       silent no-op — "couldn't read this" beats a save that reports
+                       success and changes nothing (see sql-reads.md). */
+                    if (!cur.ok) {
+                        return sendJSON(res, 500, {
+                            error: 'Could not read the current room assignments, so nothing was saved: '
+                                + cur.error
+                        });
+                    }
+                    const was = cur.byRoom[rn] || { teacher1Id: 0, teacher2Id: 0 };
+                    const keep = [t1, t2].filter(n => !isNaN(n) && n > 0);
+                    const displaced = [];
+                    [['teacher1Id', was.teacher1Id], ['teacher2Id', was.teacher2Id]]
+                        .forEach(([key, prevId]) => {
+                            const prev = parseInt(prevId, 10) || 0;
+                            if (!slotSent(key) || !prev) return;
+                            if (keep.indexOf(prev) !== -1) return;      // moved slots, not removed
+                            if (displaced.indexOf(prev) !== -1) return;
+                            displaced.push(prev);
+                        });
+                    /* Clears come BEFORE the adds below, so a swap that clears and
+                       re-points the same person ends with the add winning. */
+                    displaced.forEach(id => {
+                        sql += `;UPDATE Staff SET RoomNumber=NULL,Classroom=NULL,`
+                            + `UpdatedAt=GETDATE() WHERE Id=${id} AND RoomNumber=${rn}`;
+                        sql += `;UPDATE Staff SET SecondaryRoomNumber=NULL,SecondaryClassroom=NULL,`
+                            + `UpdatedAt=GETDATE() WHERE Id=${id} AND SecondaryRoomNumber=${rn}`;
+                    });
+                    if (displaced.length) {
+                        console.log('[PUT CLASSROOM] room ' + rn + ': removing staff '
+                            + displaced.join(', ') + ' from this room');
+                    }
+                    removedIds = displaced;
+                }
+
+                if (!isNaN(t1) && t1 > 0) {
                     sql += `;UPDATE Staff SET RoomNumber=${rn},`
                         + `Classroom=(SELECT Room FROM dimClassrooms WHERE RoomNumber=${rn}),`
                         + `UpdatedAt=GETDATE() WHERE Id=${t1}`;
                 }
-                if (!isNaN(t2)) {
+                if (!isNaN(t2) && t2 > 0) {
                     sql += `;UPDATE Staff SET SecondaryRoomNumber=${rn},`
                         + `SecondaryClassroom=(SELECT Room FROM dimClassrooms WHERE RoomNumber=${rn}),`
                         + `UpdatedAt=GETDATE() WHERE Id=${t2}`;
@@ -5709,7 +5778,16 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
             console.log('[PUT CLASSROOM]', sql);
             const r = runSQL(sql);
             if (!r.ok) return sendJSON(res, 500, { error: r.error });
-            sendJSON(res, 200, { success: true });
+            /* A batch error still exits sqlcmd 0, so without this a refused UPDATE would
+               be reported as a successful save — the same shape of lie this endpoint was
+               already telling about removals. Now that the batch also unlinks staff, a
+               half-applied write must not come back as success. */
+            if (r.sqlError) {
+                return sendJSON(res, 500, {
+                    error: 'The database refused this change, so it may not have saved: ' + r.sqlError
+                });
+            }
+            sendJSON(res, 200, { success: true, removed: removedIds });
         });
         return;
     }

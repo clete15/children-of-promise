@@ -284,16 +284,22 @@ const BUCKETS = [
     { label: 'Afterschool',   rooms: [8] },
 ];
 /* Floats / Coverage — staff who are not tied to one room's regular line-up: the
-   director and anyone who flexes to cover an absence. They sit in their own group at
-   the bottom, and each of their shifts can be tagged with the room it is covering
-   that day (a "covering: <room>" picker on the cell). Membership is by first name,
-   since a float has no fixed RoomNumber. */
+   director and anyone who has no fixed room of their own. They sit in their own group at
+   the bottom. Membership is by first name, since a float has no fixed RoomNumber.
+
+   NOTE this list no longer decides who can be marked as covering a room — see
+   coverSelectHtml below. It only decides who is GROUPED here instead of under a
+   classroom, so do not add a room teacher to it just to give them a coverage tag:
+   that would take them out of their own room's line-up, which is where they belong. */
 const FLOAT_LABEL = 'Floats / Coverage';
 const FLOAT_NAMES = ['megan'];
-// The rooms a float can be tagged as covering, shown in the per-cell "covering:" picker.
-// Built from the classroom bucket labels; the display name resolves to the real room
-// name(s) at render time via sectionDisplayName.
-function coverChoices() { return BUCKETS.map(b => b.label); }
+/* The rooms a shift can be tagged as covering, shown in the per-cell "covering:" picker.
+   Built from the classroom bucket labels; the display name resolves to the real room
+   name(s) at render time via sectionDisplayName. `exclude` drops the person's OWN room,
+   since "covering" means somewhere other than where they normally are. */
+function coverChoices(exclude) {
+    return BUCKETS.map(b => b.label).filter(l => l !== exclude);
+}
 // No bucket is folded into another right now (Preschool is just room 6 until Janelle
 // returns). Kept as an empty map so the folding machinery stays available.
 const GROUP_OVERRIDE = {};
@@ -646,13 +652,26 @@ function renderHead() {
    two pickers + OFF only while it is being edited. editing holds "id_dayIdx" keys. */
 let editing = new Set();
 function cellKey(id, dayIdx) { return id + '_' + dayIdx; }
-// StaffIds in the Floats / Coverage group — their cells get a "covering:" picker.
-let floatIds = new Set();
+/* Each row's own classroom bucket label, so the "covering:" picker can leave that room
+   out. Rebuilt on every render from the same grouping the sections use. */
+let rowBucket = {};   // StaffId(string) -> bucket label ('Preschool', FLOAT_LABEL, …)
 
-// The "covering: <room>" picker for a float's cell, pre-selected to the stored cover.
+/* The "covering: <room>" picker for one cell, pre-selected to the stored cover.
+
+   Available on EVERY row, not just the Floats group. Coverage is a fact about one day in
+   one week — a room teacher picking up another room because somebody is out — and it was
+   previously only offered to a hardcoded list of first names (FLOAT_NAMES, just Megan).
+   That left the two people who actually move between rooms unable to record it: Keyona is
+   the Pre-School teacher, so the only way to give her the picker was to move her into
+   Floats and out of her own room's line-up, which is wrong.
+
+   The storage already supported this — a cell is saved as "9:00-4:00 @Infants" by
+   cellToStored and read back by splitCover regardless of who it belongs to, so a tag on a
+   non-float round-tripped correctly but was never shown or editable. This only removes
+   the UI gate. */
 function coverSelectHtml(id, selected) {
     let opts = '<option value="">covering…</option>';
-    coverChoices().forEach(label => {
+    coverChoices(rowBucket[String(id)]).forEach(label => {
         const name = sectionDisplayName(label);
         opts += '<option value="' + esc(label) + '"' + (label === selected ? ' selected' : '') + '>'
             + esc(name) + '</option>';
@@ -667,29 +686,32 @@ function cellHtml(id, dayIdx) {
     const cover = splitCover(raw).cover;
     const closed = noSchoolDays.has(dayIdx);
     const isEditing = editing.has(cellKey(id, dayIdx));
-    const isFloatRow = floatIds.has(String(id));
+    /* Anyone can be covering another room on a given day, so every row gets the picker
+       and shows its tag. Only rows with nowhere else to be (no other room in BUCKETS)
+       have nothing to offer, which coverChoices handles by returning a shorter list. */
+    const canCover = coverChoices(rowBucket[String(id)]).length > 0;
     let inner;
     if (isEditing) {
-        // Expanded editor for this one cell. A float also gets the covering picker.
+        // Expanded editor for this one cell, plus the covering picker.
         inner = '<div class="shift">'
             + '<select class="sel-start" onchange="onEdit(\'' + id + '\')" aria-label="start">' + timeOptionsHtml(parsed.start) + '</select>'
             + '<span class="dash">–</span>'
             + '<select class="sel-end" onchange="onEdit(\'' + id + '\')" aria-label="end">' + timeOptionsHtml(parsed.end) + '</select>'
             + '<button type="button" class="off-pill" title="Mark day off" onclick="setOff(\'' + id + '\',' + dayIdx + ',true)">OFF</button>'
             + '</div>'
-            + (isFloatRow ? '<div class="cover-row">' + coverSelectHtml(id, cover) + '</div>' : '');
+            + (canCover ? '<div class="cover-row">' + coverSelectHtml(id, cover) + '</div>' : '');
     } else if (parsed.off) {
         inner = '<button type="button" class="off-tile" title="Click to edit" '
             + 'onclick="editCell(\'' + id + '\',' + dayIdx + ')">OFF</button>';
     } else if (parsed.start != null || parsed.end != null) {
-        // Resting chip: the shift on one line, plus a coverage tag for a float.
+        // Resting chip: the shift on one line, plus the coverage tag if one is set.
         inner = '<button type="button" class="shift-chip" title="Click to edit" '
             + 'onclick="editCell(\'' + id + '\',' + dayIdx + ')">'
             + (parsed.start != null ? timeLabel(parsed.start) : '?')
             + '<span class="sep">–</span>'
             + (parsed.end != null ? timeLabel(parsed.end) : '?')
             + '</button>'
-            + (isFloatRow && cover ? '<div class="cover-tag" title="Covering">\u2192 ' + esc(sectionDisplayName(cover)) + '</div>' : '');
+            + (cover ? '<div class="cover-tag" title="Covering">\u2192 ' + esc(sectionDisplayName(cover)) + '</div>' : '');
     } else {
         // Empty day: a quiet "add" affordance.
         inner = '<button type="button" class="shift-chip empty" title="Click to set hours" '
@@ -721,8 +743,12 @@ function renderBody() {
     editing = new Set();   // a full re-render collapses every cell back to its chip
     const all = document.getElementById('schSaveAll'); if (all) all.disabled = true;
     const groups = groupedStaff();
-    // Which rows are floats — their cells get the "covering:" picker.
-    floatIds = new Set(staff.filter(isFloat).map(s => String(s.Id)));
+    /* Each person's own bucket, so their "covering:" picker can omit their own room.
+       Taken from the rendered groups rather than rawBucketOf, so a GROUP_OVERRIDE fold
+       is respected: while the 2s are covering in Preschool, Preschool is their room and
+       should not be offered to them as somewhere to cover. */
+    rowBucket = {};
+    groups.forEach(g => g.people.forEach(s => { rowBucket[String(s.Id)] = g.label; }));
     const tbody = document.getElementById('schBody');
     if (!groups.length) { tbody.innerHTML = '<tr><td class="sch-empty" colspan="7">No staff to schedule.</td></tr>'; return; }
     let html = '';
