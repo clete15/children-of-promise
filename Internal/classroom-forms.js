@@ -225,12 +225,31 @@
         return 'ok';
     }
 
-    function calcAgeMonths(birthDate) {
-        if (!birthDate) return '';
-        var bd = new Date(birthDate);
-        var now = new Date();
-        var months = (now.getFullYear() - bd.getFullYear()) * 12 + (now.getMonth() - bd.getMonth());
-        return months + ' months';
+    /* Age in whole months ON the screening date (asOf), not today. Same rule and same
+       reasons as calcAgeMonths in isbe.html: the ASQ interval and cutoffs follow the age
+       on the day it was administered, the day of the month counts, and dates are read as
+       local calendar dates (new Date('YYYY-MM-DD') is UTC, the evening before here). */
+    function ymdLocal(s) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '').trim());
+        if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+        var d = new Date(s);
+        return isNaN(d) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+    function calcAgeMonths(birthDate, asOf) {
+        var bd = ymdLocal(birthDate);
+        if (!bd) return '';
+        var at = asOf ? ymdLocal(asOf) : null;
+        var onDate = !!at;
+        if (!at) { var n = new Date(); at = new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+        var months = (at.getFullYear() - bd.getFullYear()) * 12 + (at.getMonth() - bd.getMonth());
+        if (at.getDate() < bd.getDate()) months--;
+        if (months < 0) return '';
+        return months + ' month' + (months === 1 ? '' : 's') + (onDate ? '' : ' (today \u2014 no screening date yet)');
+    }
+    function refreshScreeningAge() {
+        var dob = document.getElementById('scrDOB'), dt = document.getElementById('scrDate'), out = document.getElementById('scrAge');
+        if (!dob || !out) return;
+        out.textContent = calcAgeMonths(dob.textContent, dt && dt.value) || '\u2014';
     }
 
     function getRoom(roomNum) {
@@ -1210,7 +1229,10 @@
         document.getElementById('scrSETotal').value = '';
         document.getElementById('scrSECutoff').value = '';
         document.getElementById('scrSEResult').value = 'Below';
-        document.getElementById('scrDate').value = new Date().toISOString().split('T')[0];
+        // Today's LOCAL date. toISOString() is UTC, which after 6 pm in Illinois is tomorrow.
+        (function () { var n = new Date(); document.getElementById('scrDate').value =
+            n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })();
+        refreshScreeningAge();
         document.getElementById('scrCompletedBy').value = 'Parent';
         document.getElementById('scrInterval').value = '';
         document.getElementById('scrReferral').value = 'No';
@@ -1301,6 +1323,7 @@
                     document.getElementById('scrSEResult').value = data.SEResult || 'Below';
                 }
                 document.getElementById('scrDate').value = data.ScreeningDate || '';
+                refreshScreeningAge();   // age on THIS screening's date
                 document.getElementById('scrCompletedBy').value = data.CompletedBy || 'Parent';
                 document.getElementById('scrInterval').value = data.Interval || '';
                 document.getElementById('scrReferral').value = data.ReferralMade || 'No';
@@ -1792,7 +1815,7 @@
         '<div class="pi-field"><label>Cutoff for Age Interval</label><input type="number" id="scrSECutoff" min="0" max="999" placeholder="Cutoff value"></div>',
         '<div class="pi-field"><label>Result</label><select id="scrSEResult"><option value="Below">Below Cutoff (typical)</option><option value="Monitor">Monitoring Zone</option><option value="Above">Above Cutoff (concern)</option></select></div></div></div>',
         '<div class="pi-section"><h4>Details</h4><div class="pi-grid">',
-        '<div class="pi-field"><label>Date Administered</label><input type="date" id="scrDate"></div>',
+        '<div class="pi-field"><label>Date Administered</label><input type="date" id="scrDate" oninput="CofpForms.refreshScreeningAge()" onchange="CofpForms.refreshScreeningAge()"></div>',
         '<div class="pi-field"><label>Completed By</label><select id="scrCompletedBy"><option value="Parent">Parent</option><option value="Teacher">Teacher</option><option value="Both">Parent + Teacher</option></select></div>',
         '<div class="pi-field"><label>Questionnaire Interval</label><input type="text" id="scrInterval" placeholder="e.g. 36 month, 48 month"></div>',
         '<div class="pi-field"><label>Referral Made?</label><select id="scrReferral"><option value="No">No</option><option value="Yes">Yes</option></select></div>',
@@ -2072,6 +2095,7 @@
         closeScreening: closeScreening,
         printScreening: printScreening,
         uploadScreeningQuestionnaire: uploadScreeningQuestionnaire,
+        refreshScreeningAge: refreshScreeningAge,
         openReportUpload: openReportUpload,
         closeReportUpload: closeReportUpload,
         uploadReportCard: uploadReportCard,

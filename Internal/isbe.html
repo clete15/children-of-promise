@@ -1121,7 +1121,7 @@
                 <div class="pi-grid">
                     <div class="pi-field">
                         <label>Date Administered</label>
-                        <input type="date" id="scrDate">
+                        <input type="date" id="scrDate" oninput="refreshScreeningAge()" onchange="refreshScreeningAge()">
                     </div>
                     <div class="pi-field">
                         <label>Completed By</label>
@@ -3676,12 +3676,40 @@ let currentScrStudentId = null;
 let currentScrType = '';
 let currentScrPeriod = '';
 
-function calcAgeMonths(birthDate) {
-    if (!birthDate) return '';
-    var bd = new Date(birthDate);
-    var now = new Date();
-    var months = (now.getFullYear() - bd.getFullYear()) * 12 + (now.getMonth() - bd.getMonth());
-    return months + ' months';
+/* Age in whole months ON the screening date (asOf), not today.
+
+   It used to measure to today and ignore the day of the month, so a child born 19 Dec
+   2025 screened on 21 Oct 2026 — 10 months — read "12 months" on 1 Dec 2026: two months
+   of drift because the form was reopened later, and one more because 19 Dec -> 1 Dec
+   was counted as a full month. The ASQ questionnaire and its cutoffs are chosen by the
+   child's age in months on the day it is administered, so this has to be that age.
+
+   Dates are read as local calendar dates. new Date('2025-12-19') is UTC midnight, which
+   is the evening of the 18th in Illinois — enough to move a day-of-month comparison.
+   With no screening date yet it measures to today and says so. */
+function ymdLocal(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '').trim());
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    var d = new Date(s);
+    return isNaN(d) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+function calcAgeMonths(birthDate, asOf) {
+    var bd = ymdLocal(birthDate);
+    if (!bd) return '';
+    var at = asOf ? ymdLocal(asOf) : null;
+    var onDate = !!at;
+    if (!at) { var n = new Date(); at = new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+    var months = (at.getFullYear() - bd.getFullYear()) * 12 + (at.getMonth() - bd.getMonth());
+    if (at.getDate() < bd.getDate()) months--;   // not yet reached the month-day
+    if (months < 0) return '';
+    return months + ' month' + (months === 1 ? '' : 's') + (onDate ? '' : ' (today \u2014 no screening date yet)');
+}
+// Re-read the box from the two dates on the form. Called once the saved record has
+// loaded and whenever Date Administered is changed.
+function refreshScreeningAge() {
+    var dob = document.getElementById('scrDOB'), dt = document.getElementById('scrDate'), out = document.getElementById('scrAge');
+    if (!dob || !out) return;
+    out.textContent = calcAgeMonths(dob.textContent, dt && dt.value) || '\u2014';
 }
 
 /* The checklist column a screening type+period maps to. */
@@ -4002,7 +4030,10 @@ async function openScreening(studentId, type, period) {
     document.getElementById('scrSETotal').value = '';
     document.getElementById('scrSECutoff').value = '';
     document.getElementById('scrSEResult').value = 'Below';
-    document.getElementById('scrDate').value = new Date().toISOString().split('T')[0];
+    // Today's LOCAL date. toISOString() is UTC, which after 6 pm in Illinois is tomorrow.
+    (function () { var n = new Date(); document.getElementById('scrDate').value =
+        n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })();
+    refreshScreeningAge();
     document.getElementById('scrCompletedBy').value = 'Parent';
     document.getElementById('scrInterval').value = '';
     document.getElementById('scrReferral').value = 'No';
@@ -4057,6 +4088,7 @@ async function openScreening(studentId, type, period) {
                 document.getElementById('scrSEResult').value = data.SEResult || 'Below';
             }
             document.getElementById('scrDate').value = data.ScreeningDate || '';
+            refreshScreeningAge();   // age on THIS screening's date, now that it is known
             document.getElementById('scrCompletedBy').value = data.CompletedBy || 'Parent';
             document.getElementById('scrInterval').value = data.Interval || '';
             document.getElementById('scrReferral').value = data.ReferralMade || 'No';
