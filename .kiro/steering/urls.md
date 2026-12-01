@@ -85,8 +85,11 @@ more informative than the Network tab for editor faults. Service workers cache
 hard — always hard-refresh, and use incognito to rule out a stale one.
 
 Saves return through `/api/office-callback` and **keep the previous version**
-alongside as `name (before YYYY-MM-DD-HH-MM-SS).ext`. Nothing overwrites
-compliance evidence irrecoverably.
+as `name (before YYYY-MM-DD-HH-MM-SS).ext`. Nothing overwrites compliance
+evidence irrecoverably. WHERE it is kept (Dec 2026): inside a monitoring-visit
+folder the copy goes to that folder's `_Archive`, so it does not show up on the
+compliance card or in the SharePoint zip export; everywhere else (Child Files,
+Staff) it stays beside the file. See `isMonitoringRel()` in `server.js`.
 
 ## Architecture
 

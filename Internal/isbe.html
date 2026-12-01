@@ -5754,6 +5754,11 @@ function piccDocsHtml(num) {
             : '<label class="picc-doc-upd" title="Replace with a newer version. This copy moves to _Archive; nothing is deleted.">'
               + 'Update<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
               + 'onchange="replaceCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\',this)"></label>';
+        var ren = locked
+            ? '<button type="button" class="picc-doc-upd" disabled title="' + lockTip + '">Rename</button>'
+            : '<button type="button" class="picc-doc-upd" '
+              + 'onclick="renameCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\')" '
+              + 'title="Give this file a new name \u2014 e.g. one without a year in it, so it does not go stale">Rename</button>';
         var openTip = canEdit ? 'Opens in the browser editor \u2014 view or edit, and save straight back'
             : preview ? 'Opens in a new tab'
             : 'This type cannot be shown in the browser, so it downloads';
@@ -5772,7 +5777,7 @@ function piccDocsHtml(num) {
                 ? '<span class="picc-doc-dup" title="Same file type and exact same size as &quot;'
                   + escapeHtml(dupOf[f.rel]) + '&quot; \u2014 almost certainly a second copy of it">duplicate</span>'
                 : '')
-            + '</a>' + upd + rm + '</li>';
+            + '</a>' + upd + ren + rm + '</li>';
     }).join('');
 
     var staleCount = found.files.filter(function (f) { return f.stale; }).length;
@@ -5916,6 +5921,36 @@ function replaceCardDoc(num, rel, name, input) {
         input.value = '';
         sayDocs(num, 'Could not update \u2014 no connection to the server', '#b91c1c');
     });
+}
+
+/* Rename one evidence file. Only the part a person cares about is asked for: the
+   extension stays (renaming a .docx to .pdf does not convert it), and our own
+   "CB1 [class-schedules] - " prefix is put back on by the server, because without it the
+   file stops being attributed to its item and drops off the card. */
+async function renameCardDoc(num, rel, name) {
+    var ext = docExt(name);
+    var shown = String(name || '')
+        .replace(/^\s*((?:CB|PI)\s*\d+(?:\.[A-Z](?:-[A-Z])?(?![A-Za-z]))?|Item\s*\d+(?:\s*[A-Za-z]\s*\))?)\s*(\[[a-z0-9-]+\])?\s*-\s+/i, '');
+    if (ext && shown.toLowerCase().slice(-ext.length) === ext) shown = shown.slice(0, -ext.length);
+    var wanted = prompt('New name for this file' + (ext ? ' (the ' + ext + ' stays)' : '') + ':', shown);
+    if (wanted == null) return;                       // cancelled
+    wanted = wanted.trim();
+    if (!wanted || wanted === shown) return;
+    sayDocs(num, 'Renaming\u2026');
+    try {
+        var res = await apiFetch('/api/doc-rename', {
+            method: 'POST', body: JSON.stringify({ relPath: rel, newName: wanted })
+        });
+        var t = await res.text();
+        var d = null;
+        try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
+        if (res.status === 401) throw new Error('your sign-in has expired \u2014 sign in again');
+        if (!res.ok || !d || !d.success) throw new Error((d && d.error) || ('HTTP ' + res.status));
+        sayDocs(num, '\u2713 Renamed to "' + d.name + '".', '#166534');
+        reloadDocsAfterArchive();
+    } catch (e) {
+        sayDocs(num, 'Could not rename "' + name + '": ' + e.message, '#b91c1c');
+    }
 }
 
 /* The top-of-panel export. Fetched WITH credentials (a plain link cannot send the

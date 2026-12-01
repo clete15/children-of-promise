@@ -3009,6 +3009,21 @@ function archiveTargetFor(rel) {
     return { archiveRel: [visitRel, DOC_ARCHIVE_DIR, originRel].filter(Boolean).join('/') };
 }
 
+/* Is this library path inside a programme's monitoring-visit tree — the folders the
+   compliance cards and the SharePoint export read? Child Files and Staff are NOT: their
+   paths are stored in ChildFiles / ChildSignatures / StaffFileLinks rows, so renaming or
+   relocating a file there would orphan the database record that points at it. */
+function isMonitoringRel(rel) {
+    const parts = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '').split('/').filter(Boolean);
+    return parts.length >= 3
+        && (parts[0] === 'Birth to Three' || parts[0] === 'Preschool for All')
+        && /monitoring visit/i.test(parts[1])
+        && !parts.some(isArchiveFolder)
+        // The visit folder's own "Child or Family Files" holds signed per-child forms whose
+        // ChildSignatures rows point at them by path — same reason as Child Files above.
+        && !parts.some(isChildFileFolder);
+}
+
 /* Move one library file into its _Archive folder. Never deletes, never overwrites.
 
    Shared by /api/doc-archive (Remove) and /api/doc-replace (Update), so "the old copy
@@ -9943,12 +9958,30 @@ GO
                     const data = Buffer.concat(chunks);
                     if (!data.length) return sendJSON(res, 200, { error: 1 });
                     try {
-                        // Keep the version being replaced, dated, next to it.
+                        /* Keep the version being replaced, dated. Nothing overwrites
+                           compliance evidence irrecoverably.
+
+                           WHERE it is kept depends on the folder. Inside a monitoring visit
+                           folder the copy goes to that folder's _Archive, not beside the
+                           file: the indexer lists every file in an item folder, so a copy
+                           left beside it appeared on the compliance card as a second
+                           document and went into the SharePoint export — one more
+                           "(before …)" file per save, in exactly the folders that are meant
+                           to hold only what the monitor needs. Everywhere else (child
+                           folders, staff files) it stays beside the file, as before. */
                         if (fs.existsSync(full)) {
                             const ext = path.extname(full);
-                            const stem = full.slice(0, -ext.length);
                             const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-                            fs.copyFileSync(full, stem + ' (before ' + stamp + ')' + ext);
+                            const plan = isMonitoringRel(rel) ? archiveTargetFor(rel) : { error: 'n/a' };
+                            const archiveDir = plan.error ? null : resolveDocPath(plan.archiveRel);
+                            if (archiveDir) {
+                                fs.mkdirSync(archiveDir, { recursive: true });
+                                const base = path.basename(full, ext);
+                                fs.copyFileSync(full, path.join(archiveDir, base + ' (before ' + stamp + ')' + ext));
+                            } else {
+                                const stem = full.slice(0, -ext.length);
+                                fs.copyFileSync(full, stem + ' (before ' + stamp + ')' + ext);
+                            }
                         }
                         fs.writeFileSync(full, data);
                         invalidateDocCache();   // document edited in place — refresh the scan cache
@@ -10370,6 +10403,83 @@ GO
             sendJSON(res, 400, { error: 'No file found in the upload' });
         });
         return;
+    }
+
+    /* Rename one evidence file in place.  POST { relPath, newName }
+
+       Same folder, same contents, new name — e.g. "PI hours 2025-26.docx" becomes
+       "PI Program Schedule.docx", a name that does not go stale every year.
+
+       Rules, each for a reason:
+         - Monitoring-visit files only (isMonitoringRel). Child and staff files are
+           pointed at by database rows, which a rename would orphan.
+         - The extension is kept. Typing ".pdf" onto a Word file does not convert it; it
+           just makes a file nothing can open.
+         - Our "CB1 [class-schedules] - " prefix is kept on a loose file, using the same
+           rule as Update (docReplacementName). Without it the indexer can no longer tell
+           which item the file belongs to, and it would vanish from its card.
+         - Never overwrites: a name already taken in that folder is refused, not replaced.
+         - A checked-out file cannot be renamed — whoever has it out would check it back
+           in under the old name. Its DocumentMeta row (check-out, notes) follows the new
+           path otherwise. */
+    if (req.method === 'POST' && url === '/api/doc-rename') {
+        if (!checkAuth(req, res)) return;
+        return readBody(req, (err, d) => {
+            if (err) return sendJSON(res, 400, { error: 'Invalid JSON' });
+            const rel = String(d.relPath || '').trim();
+            const full = resolveDocPath(rel);
+            if (!rel || !full || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+                return sendJSON(res, 404, { error: 'That file is not in the library' });
+            }
+            if (!isMonitoringRel(rel)) {
+                return sendJSON(res, 400, { error: 'Only monitoring-visit evidence can be renamed here.' });
+            }
+            const oldName = path.basename(full);
+            const ext = path.extname(oldName);
+            let wanted = path.basename(String(d.newName || '').replace(/\0/g, ''))
+                .replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '').trim();
+            // Keep the real extension whatever was typed.
+            if (path.extname(wanted).toLowerCase() === ext.toLowerCase()) wanted = wanted.slice(0, -ext.length).trim();
+            if (!wanted) return sendJSON(res, 400, { error: 'Please give the file a name.' });
+            if (wanted.length > 180) return sendJSON(res, 400, { error: 'That name is too long.' });
+            const newName = docReplacementName(oldName, wanted + ext);
+            if (newName === oldName) return sendJSON(res, 200, { success: true, unchanged: true, name: oldName, relPath: rel });
+            const target = path.join(path.dirname(full), newName);
+            // Case-only rename ("pi hours" -> "PI Hours") is the same file on Windows.
+            const caseOnly = target.toLowerCase() === full.toLowerCase();
+            if (!caseOnly && fs.existsSync(target)) {
+                return sendJSON(res, 409, { error: 'There is already a file called "' + newName + '" in that folder.' });
+            }
+            // Refuse while checked out.
+            const meta = runSQLRows(
+                `SELECT ISNULL(CheckedOutBy,'') AS CheckedOutBy FROM DocumentMeta WHERE RelPath=${esc(rel)}`,
+                docMetaEnsureSQL() + 'GO\n');
+            if (!meta.ok) return sendJSON(res, 500, { error: 'Could not check whether the file is checked out: ' + meta.error });
+            if (meta.rows.length && String(meta.rows[0].CheckedOutBy || '').trim()) {
+                return sendJSON(res, 409, { error: 'Checked out by ' + meta.rows[0].CheckedOutBy + ' \u2014 check it in before renaming.' });
+            }
+            try {
+                if (caseOnly) {
+                    const tmp = full + '.renaming';
+                    fs.renameSync(full, tmp);
+                    fs.renameSync(tmp, target);
+                } else {
+                    fs.renameSync(full, target);
+                }
+            } catch (e) {
+                console.error('[DOC RENAME] ' + rel + ': ' + e.message);
+                return sendJSON(res, 500, { error: 'Could not rename it: ' + e.message });
+            }
+            invalidateDocCache();
+            const newRel = path.relative(findDocRoot(), target).replace(/\\/g, '/');
+            // Carry any notes row over to the new path. Best-effort: the file itself is
+            // already renamed, which is the part that matters.
+            const mv = runSQL(docMetaEnsureSQL() + 'GO\n'
+                + `UPDATE DocumentMeta SET RelPath=${esc(newRel)},UpdatedAt=GETDATE() WHERE RelPath=${esc(rel)}`);
+            if (!mv.ok || mv.sqlError) console.error('[DOC RENAME] notes row not moved for ' + rel);
+            console.log('[DOC RENAME] ' + rel + '  ->  ' + newRel);
+            return sendJSON(res, 200, { success: true, name: newName, relPath: newRel });
+        });
     }
 
     /* Export the monitoring evidence as one ZIP laid out exactly like the monitor's
