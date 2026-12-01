@@ -3983,6 +3983,35 @@ function docItemNumberFromFile(fileName) {
     return 'Item' + m[1] + (m[2] ? '.' + m[2].toUpperCase() : '');
 }
 
+/* Does this filename only name years BEFORE the visit folder's year?
+
+   "Stale" means a copy carried forward from an earlier cycle and not refreshed. The old
+   rule was "the filename names a year and it is not the folder's year", which counts a
+   LATER year as stale too — and documents routinely name a later year: a DCFS licence
+   is filed by its expiry, so "DCFS License 09.24.2027.pdf" was flagged "old year" in the
+   2026 visit while being the current licence. That is not just a wrong label: the
+   Documents page offers to bulk-archive everything flagged stale, so it was offering to
+   archive the live licence.
+
+   Now: stale only when the name carries a year and EVERY year in it is earlier than the
+   folder's. A name that mentions any current-or-later year ("2025-2026", an expiry) is
+   current. No year in the folder name (the living folder) means nothing is stale, as
+   before. */
+function docNameIsStale(fileName, yearFolder) {
+    const fy = parseInt((String(yearFolder || '').match(/(20\d\d)/) || [])[1], 10);
+    if (!fy) return false;
+    const years = (String(fileName || '').match(/20\d\d/g) || []).map(Number);
+    if (!years.length) return false;
+    return !years.some(y => y >= fy);
+}
+
+/* Byte size for the index, so the page can tell a true duplicate (same size, same
+   type) from two different documents with similar names. Best-effort: 0 when the
+   stat fails, and 0 never matches as a duplicate on the client. */
+function docFileSize(full) {
+    try { return fs.statSync(full).size; } catch (e) { return 0; }
+}
+
 /* The newest monitoring-visit folder for a programme, so the library resolves even when
    the unversioned living folder has not been created on this machine yet. Matches both
    naming shapes in use — "PFA Monitoring Visit[ YYYY]" and "[YYYY ]PI Monitoring Visit".
@@ -4096,9 +4125,8 @@ function indexYearFolderUncached(programFolder, yearFolder) {
                         rel: path.relative(DOC_ROOT, full).replace(/\\/g, '/'),
                         // Filenames that still name an earlier year are the usual
                         // symptom of a folder copied forward and not refreshed.
-                        stale: /20\d\d/.test(k.name)
-                            ? !new RegExp(yearFolder.match(/(20\d\d)/)?.[1] || '').test(k.name)
-                            : false
+                        stale: docNameIsStale(k.name, yearFolder),
+                        size: docFileSize(full)
                     });
                 });
             };
@@ -4138,9 +4166,8 @@ function indexYearFolderUncached(programFolder, yearFolder) {
             out.items[num].files.push({
                 name: f.name,
                 rel: path.relative(DOC_ROOT, full).replace(/\\/g, '/'),
-                stale: /20\d\d/.test(f.name)
-                    ? !new RegExp(yearFolder.match(/(20\d\d)/)?.[1] || '').test(f.name)
-                    : false
+                stale: docNameIsStale(f.name, yearFolder),
+                size: docFileSize(full)
             });
         });
     });

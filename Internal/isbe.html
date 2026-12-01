@@ -499,6 +499,17 @@
         .picc-doc-stale { flex-shrink:0;font-size:0.62rem;font-weight:700;color:#92400e;background:#fef3c7;padding:1px 6px;border-radius:8px; }
         .picc-doc-out { flex-shrink:0;font-size:0.62rem;font-weight:700;color:#b91c1c;background:#fef2f2;padding:1px 6px;border-radius:8px; }
         .picc-docs-note { padding:7px 11px;font-size:0.7rem;color:#64748b;line-height:1.5; }
+        /* Remove = move to the _Archive folder (never a delete). */
+        .picc-doc-rm { flex-shrink:0;margin-right:9px;padding:2px 8px;font:inherit;font-size:0.64rem;font-weight:700;
+                       color:#b91c1c;background:#fff;border:1px solid #fecaca;border-radius:5px;cursor:pointer; }
+        .picc-doc-rm:hover { background:#fef2f2; }
+        .picc-doc-rm:disabled { color:#94a3b8;border-color:#e2e8f0;cursor:default;background:#fff; }
+        .picc-doc-dup { flex-shrink:0;font-size:0.62rem;font-weight:700;color:#6d28d9;background:#f5f3ff;padding:1px 6px;border-radius:8px; }
+        .picc-docs-dupbtn { margin-left:auto;padding:2px 9px;font:inherit;font-size:0.64rem;font-weight:700;color:#6d28d9;
+                            background:#f5f3ff;border:1px solid #ddd6fe;border-radius:5px;cursor:pointer; }
+        .picc-docs-dupbtn:hover { background:#ede9fe; }
+        .picc-docs-msg { display:block;padding:5px 11px;font-size:0.68rem;font-weight:600;border-bottom:1px solid #f3f4f6; }
+        .picc-docs-msg:empty { display:none; }
         .picc-actions { display:flex;flex-wrap:wrap;gap:6px;margin-top:11px; }
         .picc-btn { display:inline-block;padding:5px 11px;border-radius:6px;font-size:0.69rem;font-weight:700;text-decoration:none;background:white;color:#1d4ed8;border:1px solid #bfdbfe;white-space:nowrap;cursor:pointer; }
         .picc-btn:hover { background:#eff6ff; }
@@ -5655,12 +5666,23 @@ function piccDocsHtml(num) {
     // Offered only when the server reports a document editor is available, so a
     // server without one never shows a button that cannot work.
     var EDITABLE = ['.docx', '.xlsx', '.pptx'];
+    var dupOf = docDuplicates(found.files);
+    var dupCount = Object.keys(dupOf).length;
+    var q = function (s) { return escapeHtml(s).replace(/'/g, "\\'"); };
     var rows = found.files.map(function (f) {
         var out = meta[f.rel];
         var dot = f.name.lastIndexOf('.');
         var ext = dot === -1 ? '' : f.name.slice(dot).toLowerCase();
         var preview = PREVIEWABLE.indexOf(ext) !== -1;
         var canEdit = officeEnabled && EDITABLE.indexOf(ext) !== -1;
+        /* A checked-out file cannot be removed: someone has it out to edit, and moving it
+           would leave them nowhere to check it back in to. */
+        var rm = (out && out.checkedOutBy)
+            ? '<button type="button" class="picc-doc-rm" disabled '
+              + 'title="Checked out by ' + escapeHtml(out.checkedOutBy) + ' \u2014 check it in before removing">Remove</button>'
+            : '<button type="button" class="picc-doc-rm" '
+              + 'onclick="archiveCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\')" '
+              + 'title="Move to the _Archive folder. Nothing is deleted.">Remove</button>';
         return '<li style="display:flex;align-items:center;">'
             + (canEdit
                 ? '<a href="office.html?path=' + encodeURIComponent(f.rel) + '" target="_blank" rel="noopener" '
@@ -5678,18 +5700,143 @@ function piccDocsHtml(num) {
                 ? '<span class="picc-doc-out" title="Checked out' + (out.dueBack ? ', due back ' + escapeHtml(out.dueBack) : '') + '">out: '
                   + escapeHtml(out.checkedOutBy) + '</span>'
                 : '')
-            + '</a></li>';
+            + (dupOf[f.rel]
+                ? '<span class="picc-doc-dup" title="Same file type and exact same size as &quot;'
+                  + escapeHtml(dupOf[f.rel]) + '&quot; \u2014 almost certainly a second copy of it">duplicate</span>'
+                : '')
+            + '</a>' + rm + '</li>';
     }).join('');
     // The list is built before the closing </li>, so the Edit link sits first in
     // reading order but is styled to the right of the filename.
 
     var staleCount = found.files.filter(function (f) { return f.stale; }).length;
+    var m = docsMsgs[num];
     return '<div class="picc-docs">'
         + '<div class="picc-docs-head">Evidence on file'
         + '<span class="picc-docs-count">' + found.files.length + ' file' + (found.files.length === 1 ? '' : 's')
         + (staleCount ? ' &middot; ' + staleCount + ' still named for an earlier year' : '') + '</span>'
-        + (found.owner ? '<span class="picc-docs-owner">' + escapeHtml(found.owner) + '</span>' : '')
-        + '</div><ul>' + rows + '</ul></div>';
+        + (dupCount
+            ? '<button type="button" class="picc-docs-dupbtn" onclick="archiveCardDuplicates(\'' + num + '\')" '
+              + 'title="Move every copy marked duplicate to the _Archive folder, keeping the original">'
+              + 'Remove ' + dupCount + ' duplicate' + (dupCount === 1 ? '' : 's') + '</button>'
+            : (found.owner ? '<span class="picc-docs-owner">' + escapeHtml(found.owner) + '</span>' : ''))
+        + '</div>'
+        + '<span class="picc-docs-msg" id="docsmsg_' + num + '"' + (m ? ' style="color:' + m.colour + '"' : '') + '>'
+        + (m ? escapeHtml(m.text) : '') + '</span>'
+        + '<ul>' + rows + '</ul></div>';
+}
+
+/* Which of an item's files are duplicates, as { rel: nameOfTheOneKept }.
+
+   A duplicate is a file of the SAME type and EXACTLY the same byte size as another in
+   the same item. Not a name match: names are too unreliable in both directions — the
+   same document is often filed under two names, and two genuinely different documents
+   share a stem ("DCFS License 2025-26" vs "DCFS License 09.24.2027"). Identical size is
+   a strong signal for scanned PDFs, and a file whose size the server could not read (0)
+   is never matched, so a failed stat cannot manufacture a duplicate.
+
+   Which copy is KEPT: the one whose name has no copy suffix — the " (2026-12-01)" /
+   " (2026-12-01 2)" an upload adds when a name is taken, or " (archived …)" — then the
+   shorter name, then alphabetical. So re-uploading the same licence four times keeps
+   the original name and flags the three dated copies. */
+var COPY_SUFFIX = /\s\((?:\d{4}-\d{2}-\d{2}(?:[ -][\d-]+)?|archived [^)]*|\d{1,2})\)(?=\.[^.]+$)/i;
+function docDuplicates(files) {
+    var groups = {};
+    (files || []).forEach(function (f) {
+        var size = parseInt(f.size, 10) || 0;
+        if (!size) return;
+        var dot = f.name.lastIndexOf('.');
+        var ext = dot === -1 ? '' : f.name.slice(dot).toLowerCase();
+        var k = ext + '|' + size;
+        (groups[k] = groups[k] || []).push(f);
+    });
+    var dupOf = {};
+    Object.keys(groups).forEach(function (k) {
+        var g = groups[k];
+        if (g.length < 2) return;
+        g = g.slice().sort(function (a, b) {
+            var ca = COPY_SUFFIX.test(a.name) ? 1 : 0, cb = COPY_SUFFIX.test(b.name) ? 1 : 0;
+            if (ca !== cb) return ca - cb;
+            if (a.name.length !== b.name.length) return a.name.length - b.name.length;
+            return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+        });
+        g.slice(1).forEach(function (f) { dupOf[f.rel] = g[0].name; });
+    });
+    return dupOf;
+}
+
+/* The last remove result per item card, kept outside the markup because a successful
+   remove re-reads the library and re-renders the card. */
+var docsMsgs = {};
+function sayDocs(num, text, colour) {
+    colour = colour || '#6b7280';
+    docsMsgs[num] = { text: text, colour: colour };
+    var el = document.getElementById('docsmsg_' + num);
+    if (el) { el.textContent = text; el.style.color = colour; }
+}
+
+/* Move one evidence file to _Archive via /api/doc-archive.
+
+   ARCHIVE, never delete. This is compliance evidence (see the steering: nothing
+   overwrites compliance evidence irrecoverably), so "remove" moves the file into an
+   _Archive folder beside where it came from. The indexer skips _Archive, so it leaves
+   the card at once; undoing it means moving it back out of that folder. */
+async function archiveDocRel(rel) {
+    var res = await apiFetch('/api/doc-archive', { method: 'POST', body: JSON.stringify({ relPath: rel }) });
+    var text = await res.text();
+    var d = null;
+    try { d = text ? JSON.parse(text) : null; } catch (e) { d = null; }
+    if (res.status === 401) throw new Error('your sign-in has expired \u2014 sign in again');
+    if (!res.ok || !d || !d.success) throw new Error((d && d.error) || ('HTTP ' + res.status));
+    return d;
+}
+
+// Re-read the library so the card, its count and the blue evidence rows all update.
+function reloadDocsAfterArchive() {
+    docIndexState = 'idle';
+    docIndex = null;
+    loadDocIndex(activeComplianceProgram === 'pfaCompliance' ? 'PFA' : 'PI');
+}
+
+async function archiveCardDoc(num, rel, name) {
+    if (!confirm('Remove "' + name + '"?\n\nIt is moved to the _Archive folder, not deleted, '
+        + 'so it can be put back if this was a mistake.')) return;
+    sayDocs(num, 'Removing\u2026');
+    try {
+        await archiveDocRel(rel);
+        sayDocs(num, '\u2713 Removed "' + name + '" (moved to _Archive).', '#166534');
+        reloadDocsAfterArchive();
+    } catch (e) {
+        sayDocs(num, 'Could not remove "' + name + '": ' + e.message, '#b91c1c');
+    }
+}
+
+async function archiveCardDuplicates(num) {
+    var found = piccItemDocs(num);
+    if (!found) return;
+    var dupOf = docDuplicates(found.files);
+    var dups = found.files.filter(function (f) { return dupOf[f.rel]; });
+    if (!dups.length) return;
+    /* Name exactly what goes and what stays, so the confirm is a real decision rather
+       than a click-through. */
+    var kept = {};
+    dups.forEach(function (f) { kept[dupOf[f.rel]] = true; });
+    if (!confirm('Remove ' + dups.length + ' duplicate' + (dups.length === 1 ? '' : 's') + '?\n\n'
+        + 'Removing:\n' + dups.map(function (f) { return '  \u2022 ' + f.name; }).join('\n')
+        + '\n\nKeeping:\n' + Object.keys(kept).map(function (n) { return '  \u2022 ' + n; }).join('\n')
+        + '\n\nThey are moved to the _Archive folder, not deleted.')) return;
+    var done = 0, failed = [];
+    for (var i = 0; i < dups.length; i++) {
+        sayDocs(num, 'Removing ' + (i + 1) + ' of ' + dups.length + '\u2026');
+        try { await archiveDocRel(dups[i].rel); done++; }
+        catch (e) { failed.push(dups[i].name + ' (' + e.message + ')'); }
+    }
+    if (failed.length) {
+        sayDocs(num, 'Removed ' + done + ' of ' + dups.length + '. Could not remove: ' + failed.join('; '), '#b91c1c');
+    } else {
+        sayDocs(num, '\u2713 Removed ' + done + ' duplicate' + (done === 1 ? '' : 's') + ' (moved to _Archive).', '#166534');
+    }
+    if (done) reloadDocsAfterArchive();
 }
 
 /* The PFA checklist, rendered with the same panel as the PICC so the two feel
