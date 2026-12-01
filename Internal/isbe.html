@@ -684,13 +684,9 @@
                 <div>📋 <span id="rosterProgLabel">PI</span> Roster</div>
                 <span id="rosterCount"></span>
             </button>
-            <!-- Per-child file document checklists (compliance Item 2 / PI5). A grid of
-                 the required documents per child; each is checked off or has a scan
-                 attached into the child's folder. -->
-            <button id="btnChildFiles" onclick="setView('childFiles')">
-                <div>🗂️ <span id="childFilesProgLabel">PI</span><br>Child Files</div>
-                <span class="isbe-sub"></span>
-            </button>
+            <!-- No Child Files button here any more: Child Files is the third tab on the
+                 roster's own toggle (Teacher Files / Admin Files / Child Files), beside the
+                 other two per-child views, rather than a separate sidebar destination. -->
             <button id="btnCompliance" onclick="setView('compliance')">
                 <div>✅ <span id="complianceProgLabel">PI</span><br>Compliance</div>
                 <span class="isbe-sub">Site-level</span>
@@ -711,13 +707,19 @@
                     <span id="yearBadge"></span>
                 </div>
             </div>
-            <!-- Classroom-card vs Admin column toggle. Shown only for the PI/PFA roster
-                 views; lets a monitor look at one column group at a time instead of a
-                 wide side-by-side table. -->
+            <!-- The three per-child views of the roster, one at a time:
+                   Teacher Files — the classroom columns (data-group="teacher")
+                   Admin Files   — the office columns   (data-group="admin")
+                   Child Files   — the required-documents grid, which is its own view
+                                   (#childFilesPanel), not a column group, so its tab
+                                   switches the VIEW rather than the column set.
+                 One markup for both programmes: the PI/PFA toggle above flips
+                 activeProgram, and every tab here follows it, so PFA gets exactly what PI
+                 gets. The old "Both" (side-by-side) option is gone. -->
             <div id="rgToggle" style="display:none;padding:8px 20px 0;">
-                <button type="button" class="rg-tab active" data-group="teacher" onclick="setRosterGroup('teacher')">📋 Classroom Card</button>
-                <button type="button" class="rg-tab" data-group="admin" onclick="setRosterGroup('admin')">🗂️ Admin</button>
-                <button type="button" class="rg-tab" data-group="all" onclick="setRosterGroup('all')">Both</button>
+                <button type="button" class="rg-tab active" data-group="teacher" onclick="setRosterGroup('teacher')">📋 Teacher Files</button>
+                <button type="button" class="rg-tab" data-group="admin" onclick="setRosterGroup('admin')">🗂️ Admin Files</button>
+                <button type="button" class="rg-tab" data-group="childFiles" onclick="setView('childFiles')">📁 Child Files</button>
             </div>
             <!-- Report-card due dates for the school year in the picker, with how many
                  children on this roster still owe each one. Populated by
@@ -1786,8 +1788,8 @@ function setProgramProgram(p) {
     activeProgram = p;
     document.getElementById('progPFA').classList.toggle('on', p === 'PFA');
     document.getElementById('progPI').classList.toggle('on', p === 'PI');
-    // The program label appears inside the Roster / Compliance / Child Files buttons.
-    ['rosterProgLabel', 'complianceProgLabel', 'childFilesProgLabel'].forEach(id => {
+    // The program label appears inside the Roster and Compliance sidebar buttons.
+    ['rosterProgLabel', 'complianceProgLabel'].forEach(id => {
         const el = document.getElementById(id); if (el) el.textContent = p;
     });
     updateRosterCount();
@@ -1824,10 +1826,15 @@ function setProgram(legacy) {
    the old setProgram switch. */
 function renderActiveView() {
     const v = activeView, prog = activeProgram;
-    // Sidebar active state.
-    document.getElementById('btnRoster').classList.toggle('active', v === 'roster');
+    /* Sidebar active state. Child Files now lives under the Roster (as the third roster
+       tab), so the Roster button stays lit while it is open. */
+    document.getElementById('btnRoster').classList.toggle('active', v === 'roster' || v === 'childFiles');
     document.getElementById('btnCompliance').classList.toggle('active', v === 'compliance');
-    document.getElementById('btnChildFiles').classList.toggle('active', v === 'childFiles');
+    // Which roster tab is lit: Child Files when that view is open, else the column group.
+    var tabOn = v === 'childFiles' ? 'childFiles' : activeRosterGroup;
+    document.querySelectorAll('.rg-tab').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-group') === tabOn);
+    });
     const grid = document.getElementById('isbeRosterGrid');
     const compliance = document.getElementById('compliancePanel');
     const childFiles = document.getElementById('childFilesPanel');
@@ -1836,9 +1843,9 @@ function renderActiveView() {
     // It sits outside #isbeRosterGrid, so hiding the grid does not hide it.
     var rcd = document.getElementById('rcDueStrip');
     if (rcd && v !== 'roster') rcd.style.display = 'none';
-    // The classroom/admin column toggle belongs only to the roster view.
+    // The Teacher / Admin / Child Files tabs belong to the roster and its Child Files view.
     var rgt = document.getElementById('rgToggle');
-    if (rgt) rgt.style.display = (v === 'roster') ? '' : 'none';
+    if (rgt) rgt.style.display = (v === 'roster' || v === 'childFiles') ? '' : 'none';
 
     const title = document.getElementById('isbeTitle');
     const count = document.getElementById('isbeCount');
@@ -1940,15 +1947,24 @@ function visibleColumns() {
                the grant report, and the PICC document forms.
    Every render (header, body, Print All) walks `ordered` so header and body cannot
    drift, and the group boundary (teacher.length) is where the divider is drawn. */
-/* Which column group the roster is showing: 'teacher' (the classroom card columns),
-   'admin' (office columns), or 'all' (both, side by side). Toggled above the grid so a
-   monitor can look at one job at a time instead of a wide horizontally-scrolling table.
-   Defaults to the classroom card. */
+/* Which column group the roster is showing: 'teacher' (Teacher Files — the classroom
+   columns) or 'admin' (Admin Files — the office columns). Toggled above the grid so a
+   monitor looks at one job at a time instead of a wide horizontally-scrolling table.
+   Defaults to Teacher Files.
+
+   The side-by-side 'all' option was removed. partitionedColumns() still handles any
+   other value by showing both groups, so nothing breaks if one is ever passed, but no
+   control offers it. */
 let activeRosterGroup = 'teacher';
 function setRosterGroup(g) {
-    activeRosterGroup = g;
+    activeRosterGroup = (g === 'admin') ? 'admin' : 'teacher';
+    /* Teacher Files and Admin Files are column groups of the ROSTER view. Clicking one
+       while the Child Files tab is open has to switch back to the roster, not just
+       recolour the tab over a grid that is not on screen. setView re-renders and lights
+       the right tab. */
+    if (activeView !== 'roster') { setView('roster'); return; }
     document.querySelectorAll('.rg-tab').forEach(function (b) {
-        b.classList.toggle('active', b.getAttribute('data-group') === g);
+        b.classList.toggle('active', b.getAttribute('data-group') === activeRosterGroup);
     });
     renderRoster();
 }
@@ -5003,7 +5019,11 @@ async function saveLicense() {
        time. */
     const panel = document.getElementById('compliancePanel');
     const keep = panel ? panel.scrollTop : 0;
-    if (activeComplianceProgram === 'piCompliance') await loadCompliance();
+    /* Both programmes. The licence panel appears on PI CB2 AND PFA Item 8, and this used
+       to re-render only for PI — so saving from the PFA card left both its pills showing
+       the old licence until a reload. */
+    if (activeComplianceProgram === 'piCompliance'
+        || activeComplianceProgram === 'pfaCompliance') await loadCompliance();
     if (panel) panel.scrollTop = keep;
 }
 
@@ -5707,6 +5727,16 @@ function renderPfaChecklistSection(data) {
             if (stats.unbacked.length) {
                 status += statusPill('info', stats.unbacked.length + ' ticked, no form saved');
             }
+        } else if (item.licensePanel) {
+            /* Item 8 is the DCFS licence, the PFA counterpart of PI CB2, and shows the
+               same licence panel. Its status has to come from the same expiry the way
+               CB2's does — it used to fall through to the generic "evidence recorded /
+               not recorded" flag, so the PFA card ignored an EXPIRED licence entirely
+               while the PI card beside it went red for the very same licence. */
+            var lsPfa = licenseStatus();
+            var pillPfa = lsPfa.state === 'ok' ? 'ok' : lsPfa.state === 'expiring' ? 'open'
+                : lsPfa.state === 'expired' ? 'expired' : 'none';
+            status = statusPill(pillPfa, 'Licence ' + lsPfa.text);
         } else {
             status = data[key] ? statusPill('ok', 'evidence recorded') : statusPill('open', 'not recorded');
         }
