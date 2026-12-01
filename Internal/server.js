@@ -3080,6 +3080,7 @@ function archiveDocFile(rel) {
    library, indexer and SQL runner as dependencies. */
 const monitoringExport = require('./monitoring-export.js');
 const docReplacementName = monitoringExport.docReplacementName;
+const DOC_ITEM_PREFIX_RE = monitoringExport.DOC_ITEM_PREFIX;
 const writeZip = monitoringExport.writeZip;
 function buildMonitoringExport(program, year) {
     return monitoringExport.buildMonitoringExport({
@@ -10442,7 +10443,26 @@ GO
             if (path.extname(wanted).toLowerCase() === ext.toLowerCase()) wanted = wanted.slice(0, -ext.length).trim();
             if (!wanted) return sendJSON(res, 400, { error: 'Please give the file a name.' });
             if (wanted.length > 180) return sendJSON(res, 400, { error: 'That name is too long.' });
-            const newName = docReplacementName(oldName, wanted + ext);
+            /* "File under" an evidence line: { item: 'CB1', type: 'pi-program-schedule' }.
+               The line turns blue only when the name carries its [code], so the file is
+               named "<item> [<code>] - <name>", replacing any item prefix/tag it had.
+               Both values are checked against tight shapes — they become part of a
+               filename. Without them this is a plain rename that keeps the old prefix. */
+            let newName;
+            if (d.type !== undefined || d.item !== undefined) {
+                const code = String(d.type || '').trim().toLowerCase();
+                const item = String(d.item || '').trim();
+                if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code) || code.length > 60) {
+                    return sendJSON(res, 400, { error: 'Which evidence line?' });
+                }
+                if (!/^(?:(?:CB|PI)\d+(?:\.[A-Z](?:-[A-Z])?)?|Item\d+(?:\.[A-Z])?)$/i.test(item)) {
+                    return sendJSON(res, 400, { error: 'Which compliance item?' });
+                }
+                const bare = wanted.replace(DOC_ITEM_PREFIX_RE, '').trim() || wanted;
+                newName = item + ' [' + code + '] - ' + bare + ext;
+            } else {
+                newName = docReplacementName(oldName, wanted + ext);
+            }
             if (newName === oldName) return sendJSON(res, 200, { success: true, unchanged: true, name: oldName, relPath: rel });
             const target = path.join(path.dirname(full), newName);
             // Case-only rename ("pi hours" -> "PI Hours") is the same file on Windows.

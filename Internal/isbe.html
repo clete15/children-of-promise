@@ -485,6 +485,16 @@
                          background:#fef2f2;border:1px solid #fecaca;color:#991b1b; }
         .picc-ev-fault a { color:#991b1b;font-weight:700; }
         .picc-ev-checking { color:#94a3b8;font-style:italic; }
+        /* A line's own files, listed under it. */
+        .picc-ev-files { flex-basis:100%;list-style:none;margin:3px 0 5px 22px;padding:0;
+                         border-left:2px solid #bfdbfe;background:#f8fafc;border-radius:0 6px 6px 0; }
+        .picc-ev-files li { border-bottom:1px solid #eef2f7; }
+        .picc-ev-files li:last-child { border-bottom:none; }
+        .picc-ev-files a { display:flex;align-items:center;gap:8px;padding:5px 10px;font-size:0.72rem;color:#1d4ed8;
+                           text-decoration:none;word-break:break-word; }
+        .picc-ev-files a:hover { background:#eef4ff;text-decoration:underline; }
+        .picc-doc-under { flex-shrink:0;margin-right:6px;padding:2px 4px;font:inherit;font-size:0.64rem;font-weight:700;
+                          color:#6d28d9;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:5px;cursor:pointer;max-width:150px; }
         /* Real documents from the library, resolved by item number so folder
            renames between years do not break the link. */
         .picc-docs { margin-top:10px;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden; }
@@ -4307,7 +4317,24 @@ const PICC_ITEMS = [
         ],
         na: 'F. Second caregiver requirement applies to DCFS Family Child Care Homes only.',
         guidance: 'Some children attend PI hours only while others receive extended hours through CCAP or Early Head Start. Maintain sign-in sheets, classroom schedules and attendance records for the PI program, and lesson plans specific to the PI period.',
-        evidence: 'Class schedules, policies and procedures manual, sign-in sheets, attendance records, PI-specific lesson plans.'
+        /* One line per document we actually keep, rather than the generic "Class
+           schedules": the program-wide schedule plus one per PI room. Each line turns blue
+           when a file carrying its [code] tag is on file, so a missing room schedule shows
+           as its own grey line instead of hiding behind another room's file.
+           The codes are derived from these labels (evidenceTypeCode), so renaming a label
+           changes its code and un-files whatever was filed under it — leave them alone
+           once files are filed. */
+        evidenceTypes: [
+            'PI Program Schedule',
+            'PI Infant/Toddler Schedule',
+            'PI Toddler Schedule',
+            'PI 2s Schedule',
+            'Policies and procedures manual',
+            'Sign-in sheets',
+            'Attendance records',
+            'PI-specific lesson plans'
+        ],
+        evidence: 'PI program schedule, PI infant/toddler, toddler and 2s schedules, policies and procedures manual, sign-in sheets, attendance records, PI-specific lesson plans.'
     },
     {
         num: 'CB2', title: 'DCFS licensure, ExceleRate and Early Head Start',
@@ -5372,11 +5399,22 @@ function evidenceListHtml(item, program) {
     var types = evidenceTypesFor(item);
     if (!types.length) return '';
     var ready = docIndexState === 'ready';
+    /* The files on file for this item, so each line can list its own underneath it —
+       one section for the whole job: see what is there, open it, update it, rename it,
+       remove it, or upload the next one. */
+    var found = ready ? piccItemDocs(item.num) : null;
+    var allFiles = (found && found.files) || [];
+    var dupOf = docDuplicates(allFiles);
     var rows = types.map(function (t) {
-        var on = ready && evidenceTypeOnFile(item.num, t.code);
+        var mine = allFiles.filter(function (f) {
+            return String(f.name || '').toLowerCase().indexOf(evidenceTypeTag(t.code).toLowerCase()) !== -1;
+        });
+        var on = mine.length > 0;
         var tickChar = on ? '\u2713' : '';
-        var up = '<label class="picc-ev-up" title="Upload a file for: ' + escapeHtml(t.label) + '">'
-            + 'Upload'
+        // Upload stays on the line even once something is filed: sign-in sheets and
+        // attendance records are kept month by month, so a line often holds several.
+        var up = '<label class="picc-ev-up" title="Upload ' + (on ? 'another ' : 'a ') + 'file for: ' + escapeHtml(t.label) + '">'
+            + (on ? 'Add another' : 'Upload')
             + '<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
             + 'onchange="uploadEvidenceType(\'' + item.num + '\',\'' + t.code + '\',\'' + program + '\',this)"></label>';
         var m = evidenceMsgs[item.num + '|' + t.code];
@@ -5387,8 +5425,23 @@ function evidenceListHtml(item, program) {
             + '<span class="picc-ev-msg" id="evmsg_' + item.num + '_' + t.code + '"'
             + (m ? ' style="color:' + m.colour + '"' : '') + '>'
             + (m ? escapeHtml(m.text) : '') + '</span>'
+            + (mine.length
+                ? '<ul class="picc-ev-files">' + mine.map(function (f) {
+                    return docFileRowHtml(item.num, f, dupOf, null);
+                }).join('') + '</ul>'
+                : '')
             + '</li>';
     }).join('');
+    var dupCount = Object.keys(dupOf).length;
+    var dm = docsMsgs[item.num];
+    // The card's one message area for Update / Rename / Remove / File under.
+    var msgArea = '<span class="picc-docs-msg" id="docsmsg_' + item.num + '"'
+        + (dm ? ' style="color:' + dm.colour + '"' : '') + '>' + (dm ? escapeHtml(dm.text) : '') + '</span>';
+    var dupBtn = dupCount
+        ? ' <button type="button" class="picc-docs-dupbtn" style="margin-left:8px;" onclick="archiveCardDuplicates(\'' + item.num + '\')" '
+          + 'title="Move every copy marked duplicate to the _Archive folder, keeping the original">'
+          + 'Remove ' + dupCount + ' duplicate' + (dupCount === 1 ? '' : 's') + '</button>'
+        : '';
 
     /* Never let a failed read pass for "nothing uploaded". If the library could not be
        read, every row below looks un-uploaded whether or not its file is on disk — so
@@ -5403,9 +5456,42 @@ function evidenceListHtml(item, program) {
     }
     var sub = (docIndexState === 'loading' || docIndexState === 'idle')
         ? ' <span class="picc-ev-checking">— checking the library\u2026</span>'
-        : ' <span style="color:#94a3b8;">— upload each type; it turns blue once on file</span>';
-    return '<div class="picc-evidence-hint"><strong>Evidence</strong>' + sub + note
+        : ' <span style="color:#94a3b8;">— click a file to open it; each line turns blue once it has one</span>';
+    return '<div class="picc-evidence-hint"><strong>Evidence</strong>' + sub + dupBtn + note + msgArea
         + '<ul class="picc-ev-list">' + rows + '</ul></div>';
+}
+
+/* Put an existing file under one of the item's evidence lines.
+
+   A line turns blue only when a file carries its "[code]" tag, so filing means renaming
+   the file to "<item> [<code>] - <name>". The name is asked for, defaulting to the line's
+   own label — "PI hours 2025-26.docx" filed under "PI Program Schedule" becomes
+   "CB1 [pi-program-schedule] - PI Program Schedule.docx". The zip export strips the
+   "CB1 [code] - " part again, so SharePoint gets "PI Program Schedule.docx". */
+async function fileUnderType(num, rel, name, sel) {
+    var code = sel.value;
+    if (!code) return;
+    var opt = sel.options[sel.selectedIndex];
+    var label = opt ? (opt.getAttribute('data-label') || opt.textContent) : code;
+    var wanted = prompt('File "' + name + '" under "' + label + '".\n\nName it:', label);
+    if (wanted == null || !wanted.trim()) { sel.value = ''; return; }
+    sayDocs(num, 'Filing under ' + label + '\u2026');
+    try {
+        var res = await apiFetch('/api/doc-rename', {
+            method: 'POST',
+            body: JSON.stringify({ relPath: rel, newName: wanted.trim(), item: num, type: code })
+        });
+        var t = await res.text();
+        var d = null;
+        try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
+        if (res.status === 401) throw new Error('your sign-in has expired \u2014 sign in again');
+        if (!res.ok || !d || !d.success) throw new Error((d && d.error) || ('HTTP ' + res.status));
+        sayDocs(num, '\u2713 Filed under ' + label + ' as "' + d.name + '".', '#166534');
+        reloadDocsAfterArchive();
+    } catch (e) {
+        sel.value = '';
+        sayDocs(num, 'Could not file "' + name + '": ' + e.message, '#b91c1c');
+    }
 }
 
 /* Upload a file as evidence for a specific type of a specific item. The server
@@ -5706,7 +5792,7 @@ function uploadChildFileToLibrary(input) {
       }).catch(function () { say('Upload failed \u2014 no connection', '#b91c1c'); });
 }
 
-function piccDocsHtml(num) {
+function piccDocsHtml(num, item) {
     // Quiet while loading: an empty item is indistinguishable from a slow one,
     // and guessing wrong in either direction is worse than saying nothing.
     if (docIndexState === 'loading' || docIndexState === 'idle') return '';
@@ -5719,82 +5805,121 @@ function piccDocsHtml(num) {
 
     var found = piccItemDocs(num);
     if (!found) return '';
-    var meta = (docIndex && docIndex.meta) || {};
-
-    /* Only PDFs and images render in the browser. Word and Excel files are sent
-       as downloads, so opening them in a new tab leaves an empty tab spinning
-       while the file quietly lands in Downloads — which reads as a failure.
-       Those get a same-tab download link instead. */
-    var PREVIEWABLE = ['.pdf', '.png', '.jpg', '.jpeg', '.txt'];
-    // Offered only when the server reports a document editor is available, so a
-    // server without one never shows a button that cannot work.
-    var EDITABLE = ['.docx', '.xlsx', '.pptx'];
+    var types = item ? evidenceTypesFor(item) : [];
     var dupOf = docDuplicates(found.files);
-    var dupCount = Object.keys(dupOf).length;
-    var q = function (s) { return escapeHtml(s).replace(/'/g, "\\'"); };
-    var rows = found.files.map(function (f) {
-        var out = meta[f.rel];
-        var dot = f.name.lastIndexOf('.');
-        var ext = dot === -1 ? '' : f.name.slice(dot).toLowerCase();
-        var preview = PREVIEWABLE.indexOf(ext) !== -1;
-        var canEdit = officeEnabled && EDITABLE.indexOf(ext) !== -1;
-        /* A checked-out file cannot be removed: someone has it out to edit, and moving it
-           would leave them nowhere to check it back in to. */
-        var locked = !!(out && out.checkedOutBy);
-        var lockTip = locked ? 'Checked out by ' + escapeHtml(out.checkedOutBy) + ' \u2014 check it in first' : '';
-        var rm = locked
-            ? '<button type="button" class="picc-doc-rm" disabled title="' + lockTip + '">Remove</button>'
-            : '<button type="button" class="picc-doc-rm" '
-              + 'onclick="archiveCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\')" '
-              + 'title="Move to the _Archive folder. Nothing is deleted.">Remove</button>';
-        /* Update = upload this year's version. The new file is saved first, then this one
-           moves to _Archive, so the item is never left without its evidence. */
-        var upd = locked
-            ? '<button type="button" class="picc-doc-upd" disabled title="' + lockTip + '">Update</button>'
-            : '<label class="picc-doc-upd" title="Replace with a newer version. This copy moves to _Archive; nothing is deleted.">'
-              + 'Update<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
-              + 'onchange="replaceCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\',this)"></label>';
-        var ren = locked
-            ? '<button type="button" class="picc-doc-upd" disabled title="' + lockTip + '">Rename</button>'
-            : '<button type="button" class="picc-doc-upd" '
-              + 'onclick="renameCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\')" '
-              + 'title="Give this file a new name \u2014 e.g. one without a year in it, so it does not go stale">Rename</button>';
-        var openTip = canEdit ? 'Opens in the browser editor \u2014 view or edit, and save straight back'
-            : preview ? 'Opens in a new tab'
-            : 'This type cannot be shown in the browser, so it downloads';
-        return '<li style="display:flex;align-items:center;">'
-            + '<a style="flex:1;min-width:0;" href="#" onclick="event.preventDefault();openDoc(\''
-            + escapeHtml(f.rel).replace(/'/g, "\\'") + '\',\'' + escapeHtml(f.name).replace(/'/g, "\\'")
-            + '\',' + (preview ? 'true' : 'false') + ')"'
-            + ' title="' + openTip + '">'
-            + '<span>' + escapeHtml(f.name) + '</span>'
-            + (f.stale ? '<span class="picc-doc-stale" title="The filename names an earlier year, so this may be last year\'s copy">old year</span>' : '')
-            + (out && out.checkedOutBy
-                ? '<span class="picc-doc-out" title="Checked out' + (out.dueBack ? ', due back ' + escapeHtml(out.dueBack) : '') + '">out: '
-                  + escapeHtml(out.checkedOutBy) + '</span>'
-                : '')
-            + (dupOf[f.rel]
-                ? '<span class="picc-doc-dup" title="Same file type and exact same size as &quot;'
-                  + escapeHtml(dupOf[f.rel]) + '&quot; \u2014 almost certainly a second copy of it">duplicate</span>'
-                : '')
-            + '</a>' + upd + ren + rm + '</li>';
+
+    /* An item WITH evidence lines lists each file under its own line (evidenceListHtml),
+       so this box is only for files that are not filed under any line yet — each with a
+       "File under…" picker to put it where it belongs. Nothing is hidden: a file that
+       matches no line always shows up here. An item with no lines lists everything here,
+       as before. */
+    var files = types.length
+        ? found.files.filter(function (f) { return !evidenceTypeOf(f.name, types); })
+        : found.files;
+    if (types.length && !files.length) return '';
+
+    var rows = files.map(function (f) {
+        return docFileRowHtml(num, f, dupOf, types.length ? types : null);
     }).join('');
 
-    var staleCount = found.files.filter(function (f) { return f.stale; }).length;
+    var staleCount = files.filter(function (f) { return f.stale; }).length;
+    var dupCount = files.filter(function (f) { return dupOf[f.rel]; }).length;
     var m = docsMsgs[num];
+    var head = types.length
+        ? 'Other files for this item <span class="picc-docs-count">'
+          + files.length + ' not filed under an evidence line yet \u2014 use \u201cFile under\u201d to put each in its place</span>'
+        : 'Evidence on file <span class="picc-docs-count">' + files.length + ' file' + (files.length === 1 ? '' : 's')
+          + (staleCount ? ' &middot; ' + staleCount + ' still named for an earlier year' : '') + '</span>';
     return '<div class="picc-docs">'
-        + '<div class="picc-docs-head">Evidence on file'
-        + '<span class="picc-docs-count">' + found.files.length + ' file' + (found.files.length === 1 ? '' : 's')
-        + (staleCount ? ' &middot; ' + staleCount + ' still named for an earlier year' : '') + '</span>'
-        + (dupCount
+        + '<div class="picc-docs-head">' + head
+        + (!types.length && dupCount
             ? '<button type="button" class="picc-docs-dupbtn" onclick="archiveCardDuplicates(\'' + num + '\')" '
               + 'title="Move every copy marked duplicate to the _Archive folder, keeping the original">'
               + 'Remove ' + dupCount + ' duplicate' + (dupCount === 1 ? '' : 's') + '</button>'
-            : (found.owner ? '<span class="picc-docs-owner">' + escapeHtml(found.owner) + '</span>' : ''))
+            : (!types.length && found.owner ? '<span class="picc-docs-owner">' + escapeHtml(found.owner) + '</span>' : ''))
         + '</div>'
-        + '<span class="picc-docs-msg" id="docsmsg_' + num + '"' + (m ? ' style="color:' + m.colour + '"' : '') + '>'
-        + (m ? escapeHtml(m.text) : '') + '</span>'
+        // An item with evidence lines reports in its Evidence block instead (one message
+        // area per card, so sayDocs always has exactly one place to write).
+        + (types.length ? '' : '<span class="picc-docs-msg" id="docsmsg_' + num + '"'
+            + (m ? ' style="color:' + m.colour + '"' : '') + '>' + (m ? escapeHtml(m.text) : '') + '</span>')
         + '<ul>' + rows + '</ul></div>';
+}
+
+/* Which evidence line a file is filed under, by the "[code]" tag in its name, or null. */
+function evidenceTypeOf(name, types) {
+    var n = String(name || '').toLowerCase();
+    for (var i = 0; i < (types || []).length; i++) {
+        if (n.indexOf(evidenceTypeTag(types[i].code).toLowerCase()) !== -1) return types[i];
+    }
+    return null;
+}
+
+/* One file, as a row: click the name to open it (PDF/image in a tab, Word/Excel in the
+   browser editor), then Update / Rename / Remove. The SAME row is used under an evidence
+   line and in the "Other files" box, so a file behaves identically wherever it is listed.
+
+   fileUnder: the item's evidence lines, when this file is not filed under one yet — adds
+   a "File under…" picker. Pass null for a file already on its line. */
+var DOC_PREVIEW_EXTS = ['.pdf', '.png', '.jpg', '.jpeg', '.txt'];
+var DOC_EDIT_EXTS = ['.docx', '.xlsx', '.pptx'];
+function docFileRowHtml(num, f, dupOf, fileUnder) {
+    var meta = (docIndex && docIndex.meta) || {};
+    var out = meta[f.rel];
+    var q = function (s) { return escapeHtml(s).replace(/'/g, "\\'"); };
+    var ext = docExt(f.name);
+    var preview = DOC_PREVIEW_EXTS.indexOf(ext) !== -1;
+    var canEdit = officeEnabled && DOC_EDIT_EXTS.indexOf(ext) !== -1;
+    /* A checked-out file cannot be changed: someone has it out to edit, and moving or
+       renaming it would leave them nowhere to check it back in to. */
+    var locked = !!(out && out.checkedOutBy);
+    var lockTip = locked ? 'Checked out by ' + escapeHtml(out.checkedOutBy) + ' \u2014 check it in first' : '';
+    var btn = function (label, cls, onclick, tip) {
+        return locked
+            ? '<button type="button" class="' + cls + '" disabled title="' + lockTip + '">' + label + '</button>'
+            : '<button type="button" class="' + cls + '" onclick="' + onclick + '" title="' + tip + '">' + label + '</button>';
+    };
+    /* Update = upload this year's version. The new file is saved first, then this one
+       moves to _Archive, so the item is never left without its evidence. */
+    var upd = locked
+        ? '<button type="button" class="picc-doc-upd" disabled title="' + lockTip + '">Update</button>'
+        : '<label class="picc-doc-upd" title="Replace with a newer version. This copy moves to _Archive; nothing is deleted.">'
+          + 'Update<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
+          + 'onchange="replaceCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\',this)"></label>';
+    var ren = btn('Rename', 'picc-doc-upd',
+        'renameCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\')',
+        'Give this file a new name \u2014 e.g. one without a year in it, so it does not go stale');
+    var rm = btn('Remove', 'picc-doc-rm',
+        'archiveCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\')',
+        'Move to the _Archive folder. Nothing is deleted.');
+    var under = '';
+    if (fileUnder && fileUnder.length && !locked) {
+        under = '<select class="picc-doc-under" title="Put this file under one of this item\u2019s evidence lines" '
+            + 'onchange="fileUnderType(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\',this)">'
+            + '<option value="">File under\u2026</option>'
+            + fileUnder.map(function (t) {
+                return '<option value="' + escapeHtml(t.code) + '" data-label="' + escapeHtml(t.label) + '">'
+                    + escapeHtml(t.label) + '</option>';
+            }).join('')
+            + '</select>';
+    }
+    var openTip = canEdit ? 'Opens in the browser editor \u2014 view or edit, and save straight back'
+        : preview ? 'Opens in a new tab'
+        : 'This type cannot be shown in the browser, so it downloads';
+    return '<li style="display:flex;align-items:center;">'
+        + '<a style="flex:1;min-width:0;" href="#" onclick="event.preventDefault();openDoc(\''
+        + q(f.rel) + '\',\'' + q(f.name) + '\',' + (preview ? 'true' : 'false') + ')"'
+        + ' title="' + openTip + '">'
+        + '<span>' + escapeHtml(f.name) + '</span>'
+        + (f.stale ? '<span class="picc-doc-stale" title="The filename names an earlier year, so this may be last year\'s copy">old year</span>' : '')
+        + (out && out.checkedOutBy
+            ? '<span class="picc-doc-out" title="Checked out' + (out.dueBack ? ', due back ' + escapeHtml(out.dueBack) : '') + '">out: '
+              + escapeHtml(out.checkedOutBy) + '</span>'
+            : '')
+        + (dupOf && dupOf[f.rel]
+            ? '<span class="picc-doc-dup" title="Same file type and exact same size as &quot;'
+              + escapeHtml(dupOf[f.rel]) + '&quot; \u2014 almost certainly a second copy of it">duplicate</span>'
+            : '')
+        + '</a>' + under + upd + ren + rm + '</li>';
 }
 
 /* Which of an item's files are duplicates, as { rel: nameOfTheOneKept }.
@@ -6118,7 +6243,7 @@ function renderPfaChecklistSection(data) {
                 + escapeHtml(item.excelerate) + '</div>' : '')
             + (item.na ? '<div class="picc-na"><strong>Not applicable:</strong> ' + item.na + '</div>' : '')
             + (item.licensePanel ? licensePanelHtml() : '')
-            + (item.na ? '' : piccDocsHtml(item.num))
+            + (item.na ? '' : piccDocsHtml(item.num, item))
             + (actions ? '<div class="picc-actions">' + actions + '</div>' : '')
             + (item.na ? '' : '<div class="picc-controls">'
                 // Manual controls (Evidence-assembled checkbox, date, monitor notes) all
@@ -6268,7 +6393,7 @@ function renderPiccItem(item, data) {
         + evidenceListHtml(item, activeComplianceProgram === 'pfaCompliance' ? 'PFA' : 'PI')
         + (item.na ? '<div class="picc-na"><strong>Not applicable:</strong> ' + item.na + '</div>' : '')
         + (item.licensePanel ? licensePanelHtml() : '')
-        + piccDocsHtml(item.num)
+        + piccDocsHtml(item.num, item)
         + '<div class="picc-actions">' + evidence + jumps + '</div>'
         /* The manual controls (Evidence-assembled checkbox, external link, date, and the
            monitor notes) were all removed on request — a card is now just its heading,
