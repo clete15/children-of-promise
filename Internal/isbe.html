@@ -504,6 +504,20 @@
                        color:#b91c1c;background:#fff;border:1px solid #fecaca;border-radius:5px;cursor:pointer; }
         .picc-doc-rm:hover { background:#fef2f2; }
         .picc-doc-rm:disabled { color:#94a3b8;border-color:#e2e8f0;cursor:default;background:#fff; }
+        .picc-doc-upd { flex-shrink:0;margin-right:6px;padding:2px 8px;font:inherit;font-size:0.64rem;font-weight:700;
+                        color:#1d4ed8;background:#fff;border:1px solid #bfdbfe;border-radius:5px;cursor:pointer;white-space:nowrap; }
+        .picc-doc-upd:hover { background:#eff6ff; }
+        .picc-doc-upd input { display:none; }
+        button.picc-doc-upd:disabled { color:#94a3b8;border-color:#e2e8f0;cursor:default; }
+        /* Top-of-panel export bar. */
+        .mon-export { display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px;
+                      background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px; }
+        .mon-export-btn { font:inherit;font-size:0.8rem;font-weight:800;color:#fff;background:#2563eb;border:none;
+                          padding:8px 16px;border-radius:7px;cursor:pointer; }
+        .mon-export-btn:disabled { background:#94a3b8;cursor:default; }
+        .mon-export-txt { flex:1;min-width:220px;font-size:0.72rem;color:#334155;line-height:1.45; }
+        .mon-export-msg { flex-basis:100%;font-size:0.72rem;font-weight:600; }
+        .mon-export-msg:empty { display:none; }
         .picc-doc-dup { flex-shrink:0;font-size:0.62rem;font-weight:700;color:#6d28d9;background:#f5f3ff;padding:1px 6px;border-radius:8px; }
         .picc-docs-dupbtn { margin-left:auto;padding:2px 9px;font:inherit;font-size:0.64rem;font-weight:700;color:#6d28d9;
                             background:#f5f3ff;border:1px solid #ddd6fe;border-radius:5px;cursor:pointer; }
@@ -4849,7 +4863,18 @@ async function loadCompliance(prog) {
     renderPIMonitoringBanner();
 
     var list = document.getElementById('complianceList');
-    var html = '';
+    var expProg = activeComplianceProgram === 'pfaCompliance' ? 'PFA' : 'PI';
+    /* One button for the whole visit, at the top of BOTH programmes' panels. */
+    var html = '<div class="mon-export">'
+        + '<button type="button" class="mon-export-btn" id="monExportBtn" '
+        + 'onclick="downloadMonitoringZip(\'' + expProg + '\')">\u2B07 Download ' + expProg + ' monitoring folder (.zip)</button>'
+        + '<span class="mon-export-txt">'
+        + (expProg === 'PI'
+            ? 'Every file below, plus each PI child\u2019s evidence, sorted into the PICC folders exactly as our 2024 SharePoint upload was laid out \u2014 ready to drag into SharePoint.'
+            : 'Every file below, plus each PFA child\u2019s evidence, sorted into one folder per checklist item.')
+        + ' Only current files are included; anything you Remove is left out.</span>'
+        + '<span class="mon-export-msg" id="monExportMsg"></span>'
+        + '</div>';
 
     // The PICC only describes the Prevention Initiative. PFA has its own
     // requirements and no equivalent checklist document here, so inventing one
@@ -5164,7 +5189,37 @@ function escapeHtml(s) {
    /api/doc-file needs the staff Authorization header, which a plain <a> opening in a
    new tab cannot send (a top-level navigation drops it), so those links returned
    "Unauthorized". Fetch through apiFetch instead, then open the bytes as a blob URL. */
+/* One click opens the file to READ, never a download where it can be avoided:
+     - PDF / image / text  -> a new tab showing the file.
+     - Word / Excel        -> the in-browser editor (office.html), when the server has
+                              one. That is view AND update in one place, and a save there
+                              keeps the previous version beside it.
+     - anything else       -> downloaded, because the browser cannot show it.
+
+   The tab is opened SYNCHRONOUSLY, inside the click, and pointed at the file once it
+   arrives. Opening it after the await (as this used to) is not a user gesture any more,
+   so popup blockers quietly ate it and the click looked like it did nothing. */
+var DOC_PREVIEWABLE = ['.pdf', '.png', '.jpg', '.jpeg', '.txt'];
+var DOC_EDITABLE = ['.docx', '.xlsx', '.pptx'];
+function docExt(name) {
+    var n = String(name || ''), dot = n.lastIndexOf('.');
+    return dot === -1 ? '' : n.slice(dot).toLowerCase();
+}
 function openDoc(rel, name, preview) {
+    var ext = docExt(name || rel);
+    if (officeEnabled && DOC_EDITABLE.indexOf(ext) !== -1) {
+        window.open('office.html?path=' + encodeURIComponent(rel), '_blank');
+        return;
+    }
+    var show = preview || DOC_PREVIEWABLE.indexOf(ext) !== -1;
+    var tab = null;
+    if (show) {
+        try { tab = window.open('about:blank', '_blank'); } catch (e) { tab = null; }
+        if (tab) {
+            try { tab.document.title = name || 'Opening\u2026'; tab.document.body.innerHTML =
+                '<p style="font-family:sans-serif;color:#64748b;padding:20px;">Opening ' + escapeHtml(name || 'file') + '\u2026</p>'; } catch (e) { /* cross-origin later */ }
+        }
+    }
     apiFetch('/api/doc-file?path=' + encodeURIComponent(rel))
         .then(function (res) {
             if (!res.ok) throw new Error(res.status === 401 ? 'Not signed in' : ('HTTP ' + res.status));
@@ -5172,16 +5227,24 @@ function openDoc(rel, name, preview) {
         })
         .then(function (blob) {
             var url = URL.createObjectURL(blob);
-            if (preview) {
-                window.open(url, '_blank', 'noopener');
+            if (show && tab && !tab.closed) {
+                tab.location.replace(url);
+            } else if (show) {
+                // The browser refused even the synchronous tab; fall back to this tab's link.
+                var o = document.createElement('a');
+                o.href = url; o.target = '_blank'; o.rel = 'noopener';
+                document.body.appendChild(o); o.click(); o.remove();
             } else {
                 var a = document.createElement('a');
                 a.href = url; a.download = name || 'document';
                 document.body.appendChild(a); a.click(); a.remove();
             }
-            setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
         })
-        .catch(function (e) { alert('Could not open "' + (name || 'file') + '": ' + e.message); });
+        .catch(function (e) {
+            if (tab && !tab.closed) tab.close();
+            alert('Could not open "' + (name || 'file') + '": ' + e.message);
+        });
 }
 
 function loadDocIndex(program) {
@@ -5677,23 +5740,28 @@ function piccDocsHtml(num) {
         var canEdit = officeEnabled && EDITABLE.indexOf(ext) !== -1;
         /* A checked-out file cannot be removed: someone has it out to edit, and moving it
            would leave them nowhere to check it back in to. */
-        var rm = (out && out.checkedOutBy)
-            ? '<button type="button" class="picc-doc-rm" disabled '
-              + 'title="Checked out by ' + escapeHtml(out.checkedOutBy) + ' \u2014 check it in before removing">Remove</button>'
+        var locked = !!(out && out.checkedOutBy);
+        var lockTip = locked ? 'Checked out by ' + escapeHtml(out.checkedOutBy) + ' \u2014 check it in first' : '';
+        var rm = locked
+            ? '<button type="button" class="picc-doc-rm" disabled title="' + lockTip + '">Remove</button>'
             : '<button type="button" class="picc-doc-rm" '
               + 'onclick="archiveCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\')" '
               + 'title="Move to the _Archive folder. Nothing is deleted.">Remove</button>';
+        /* Update = upload this year's version. The new file is saved first, then this one
+           moves to _Archive, so the item is never left without its evidence. */
+        var upd = locked
+            ? '<button type="button" class="picc-doc-upd" disabled title="' + lockTip + '">Update</button>'
+            : '<label class="picc-doc-upd" title="Replace with a newer version. This copy moves to _Archive; nothing is deleted.">'
+              + 'Update<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
+              + 'onchange="replaceCardDoc(\'' + num + '\',\'' + q(f.rel) + '\',\'' + q(f.name) + '\',this)"></label>';
+        var openTip = canEdit ? 'Opens in the browser editor \u2014 view or edit, and save straight back'
+            : preview ? 'Opens in a new tab'
+            : 'This type cannot be shown in the browser, so it downloads';
         return '<li style="display:flex;align-items:center;">'
-            + (canEdit
-                ? '<a href="office.html?path=' + encodeURIComponent(f.rel) + '" target="_blank" rel="noopener" '
-                  + 'style="flex-shrink:0;margin:0 0 0 11px;padding:2px 8px;font-size:0.66rem;font-weight:700;'
-                  + 'border:1px solid #bfdbfe;border-radius:5px;text-decoration:none;" '
-                  + 'title="Edit in the browser and save straight back to the library">Edit</a>'
-                : '')
             + '<a style="flex:1;min-width:0;" href="#" onclick="event.preventDefault();openDoc(\''
             + escapeHtml(f.rel).replace(/'/g, "\\'") + '\',\'' + escapeHtml(f.name).replace(/'/g, "\\'")
             + '\',' + (preview ? 'true' : 'false') + ')"'
-            + ' title="' + (preview ? 'Opens in a new tab' : 'Downloads this file') + '">'
+            + ' title="' + openTip + '">'
             + '<span>' + escapeHtml(f.name) + '</span>'
             + (f.stale ? '<span class="picc-doc-stale" title="The filename names an earlier year, so this may be last year\'s copy">old year</span>' : '')
             + (out && out.checkedOutBy
@@ -5704,10 +5772,8 @@ function piccDocsHtml(num) {
                 ? '<span class="picc-doc-dup" title="Same file type and exact same size as &quot;'
                   + escapeHtml(dupOf[f.rel]) + '&quot; \u2014 almost certainly a second copy of it">duplicate</span>'
                 : '')
-            + '</a>' + rm + '</li>';
+            + '</a>' + upd + rm + '</li>';
     }).join('');
-    // The list is built before the closing </li>, so the Edit link sits first in
-    // reading order but is styled to the right of the filename.
 
     var staleCount = found.files.filter(function (f) { return f.stale; }).length;
     var m = docsMsgs[num];
@@ -5809,6 +5875,85 @@ async function archiveCardDoc(num, rel, name) {
     } catch (e) {
         sayDocs(num, 'Could not remove "' + name + '": ' + e.message, '#b91c1c');
     }
+}
+
+/* Update one evidence file to a newer version via /api/doc-replace. The server saves
+   the new file first and only then archives this one, so a failure part-way leaves
+   both rather than neither. Multipart, so CofpAuth.headers() (no Content-Type) rather
+   than apiFetch, which would force JSON and break the boundary. */
+function replaceCardDoc(num, rel, name, input) {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    if (!confirm('Replace "' + name + '" with "' + file.name + '"?\n\n'
+        + 'The new file is saved first; the old one then moves to the _Archive folder. Nothing is deleted.')) {
+        input.value = '';
+        return;
+    }
+    sayDocs(num, 'Uploading ' + file.name + '\u2026');
+    var fd = new FormData();
+    fd.append('file', file, file.name);
+    fetch('/api/doc-replace?path=' + encodeURIComponent(rel), {
+        method: 'POST',
+        headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {},
+        body: fd
+    }).then(function (r) {
+        return r.text().then(function (t) {
+            var j = null;
+            try { j = t ? JSON.parse(t) : null; } catch (e) { j = null; }
+            return { ok: r.ok, status: r.status, j: j };
+        });
+    }).then(function (res) {
+        input.value = '';
+        if (res.status === 401) { sayDocs(num, 'Not authorised \u2014 your sign-in has expired. Sign in again and retry.', '#b91c1c'); return; }
+        if (!res.ok || !res.j || !res.j.success) {
+            sayDocs(num, 'Could not update "' + name + '": ' + ((res.j && res.j.error) || ('HTTP ' + res.status)), '#b91c1c');
+            return;
+        }
+        if (res.j.partial) sayDocs(num, '\u26a0 ' + res.j.warning, '#92400e');
+        else sayDocs(num, '\u2713 Updated \u2014 now "' + res.j.name + '". The old copy is in _Archive.', '#166534');
+        reloadDocsAfterArchive();
+    }).catch(function () {
+        input.value = '';
+        sayDocs(num, 'Could not update \u2014 no connection to the server', '#b91c1c');
+    });
+}
+
+/* The top-of-panel export. Fetched WITH credentials (a plain link cannot send the
+   sign-in header, so it would download a page saying "Unauthorized" named .zip), then
+   saved from the blob. The server builds the whole tree; see buildMonitoringExport. */
+function downloadMonitoringZip(program) {
+    var btn = document.getElementById('monExportBtn');
+    var msg = document.getElementById('monExportMsg');
+    var say = function (t, c) { if (msg) { msg.textContent = t; msg.style.color = c || '#334155'; } };
+    if (btn) btn.disabled = true;
+    say('Building the folder\u2026 this can take a minute for a full visit.');
+    var yr = (typeof getComplianceYear === 'function' ? getComplianceYear() : activeSchoolYear) || '';
+    fetch('/api/monitoring-export?program=' + encodeURIComponent(program) + '&year=' + encodeURIComponent(yr), {
+        headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {}
+    }).then(function (r) {
+        if (r.status === 401) throw new Error('your sign-in has expired \u2014 sign in again');
+        var ct = r.headers.get('content-type') || '';
+        if (!r.ok || ct.indexOf('application/zip') === -1) {
+            return r.text().then(function (t) {
+                var j = null; try { j = JSON.parse(t); } catch (e) { j = null; }
+                throw new Error((j && j.error) || ('HTTP ' + r.status));
+            });
+        }
+        var cd = r.headers.get('content-disposition') || '';
+        var m = cd.match(/filename="([^"]+)"/);
+        var files = r.headers.get('x-export-files') || '';
+        return r.blob().then(function (b) { return { blob: b, name: m ? m[1] : program + ' Monitoring Evidence.zip', files: files }; });
+    }).then(function (z) {
+        var url = URL.createObjectURL(z.blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = z.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+        say('\u2713 Downloaded "' + z.name + '" (' + Math.round(z.blob.size / 1024) + ' KB). '
+            + 'Open README.txt inside it first: it lists anything unsorted or missing.', '#166534');
+    }).catch(function (e) {
+        say('Could not build the export: ' + e.message, '#b91c1c');
+    }).then(function () { if (btn) btn.disabled = false; });
 }
 
 async function archiveCardDuplicates(num) {

@@ -3009,6 +3009,70 @@ function archiveTargetFor(rel) {
     return { archiveRel: [visitRel, DOC_ARCHIVE_DIR, originRel].filter(Boolean).join('/') };
 }
 
+/* Move one library file into its _Archive folder. Never deletes, never overwrites.
+
+   Shared by /api/doc-archive (Remove) and /api/doc-replace (Update), so "the old copy
+   goes to the archive" means exactly the same thing in both places. Returns
+   { status, body } ready for sendJSON; body.archivedTo is the new relative path.
+
+   rename first: it is atomic on the same volume. Falls back to copy-then-unlink only
+   if the archive somehow lands on another volume, and the copy is verified before the
+   original is removed — so a failure leaves the file where it was, never nowhere. */
+function archiveDocFile(rel) {
+    const full = resolveDocPath(rel);
+    if (!full || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+        return { status: 404, body: { error: 'That file is not in the library' } };
+    }
+    const root = findDocRoot();
+    if (!root) return { status: 500, body: { error: 'The document library is not reachable' } };
+
+    const plan = archiveTargetFor(rel);
+    if (plan.error) return { status: 400, body: { error: plan.error } };
+    const archiveDir = resolveDocPath(plan.archiveRel);
+    if (!archiveDir) return { status: 400, body: { error: 'Could not place that file in the archive' } };
+
+    try {
+        fs.mkdirSync(archiveDir, { recursive: true });
+        const base = path.basename(full);
+        let target = path.join(archiveDir, base);
+        if (fs.existsSync(target)) {
+            const ext = path.extname(base);
+            const stem = base.slice(0, base.length - ext.length);
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            target = path.join(archiveDir, stem + ' (archived ' + stamp + ')' + ext);
+        }
+        try {
+            fs.renameSync(full, target);
+        } catch (e) {
+            fs.copyFileSync(full, target);
+            if (!fs.existsSync(target) || fs.statSync(target).size !== fs.statSync(full).size) {
+                return { status: 500, body: { error: 'Copy into the archive did not verify; nothing was removed' } };
+            }
+            fs.unlinkSync(full);
+        }
+        invalidateDocCache();   // a file left the active tree — refresh the scan cache
+        const newRel = path.relative(path.resolve(root), target).replace(/\\/g, '/');
+        console.log('[ARCHIVE] ' + rel + '  ->  ' + newRel);
+        return { status: 200, body: { success: true, archivedTo: newRel } };
+    } catch (e) {
+        console.error('[ARCHIVE] failed for ' + rel + ': ' + e.message);
+        return { status: 500, body: { error: 'Could not archive that file: ' + e.message } };
+    }
+}
+
+/* The monitoring-visit export, the ZIP writer and the replacement-naming rule live in
+   monitoring-export.js so they can be tested on their own. The server supplies its
+   library, indexer and SQL runner as dependencies. */
+const monitoringExport = require('./monitoring-export.js');
+const docReplacementName = monitoringExport.docReplacementName;
+const writeZip = monitoringExport.writeZip;
+function buildMonitoringExport(program, year) {
+    return monitoringExport.buildMonitoringExport({
+        findDocRoot, newestVisitFolder, indexYearFolder, resolveDocPath, runSQLRows,
+        esc, childFileEnsureSQL, childSignatureEnsureSQL, docItemNumber
+    }, program, year);
+}
+
 /* Checked-out state, and any note attached to a file. Only rows that need one
    exist: an unremarkable file has no row, so "no row" means available. Keyed on
    the path relative to DOC_ROOT so a file keeps its history if the tree moves. */
@@ -10193,50 +10257,149 @@ GO
             if (err) return sendJSON(res, 400, { error: 'Invalid JSON' });
             const rel = String(d.relPath || '').trim();
             if (!rel) return sendJSON(res, 400, { error: 'relPath required' });
-
-            const full = resolveDocPath(rel);
-            if (!full || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
-                return sendJSON(res, 404, { error: 'That file is not in the library' });
-            }
-            const root = findDocRoot();
-            if (!root) return sendJSON(res, 500, { error: 'The document library is not reachable' });
-
-            const plan = archiveTargetFor(rel);
-            if (plan.error) return sendJSON(res, 400, { error: plan.error });
-            const archiveDir = resolveDocPath(plan.archiveRel);
-            if (!archiveDir) return sendJSON(res, 400, { error: 'Could not place that file in the archive' });
-
-            try {
-                fs.mkdirSync(archiveDir, { recursive: true });
-                const base = path.basename(full);
-                let target = path.join(archiveDir, base);
-                if (fs.existsSync(target)) {
-                    const ext = path.extname(base);
-                    const stem = base.slice(0, base.length - ext.length);
-                    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-                    target = path.join(archiveDir, stem + ' (archived ' + stamp + ')' + ext);
-                }
-                /* rename first: it is atomic on the same volume. Falls back to
-                   copy-then-unlink only if the archive somehow lands elsewhere, and
-                   the copy is verified before the original is removed. */
-                try {
-                    fs.renameSync(full, target);
-                } catch (e) {
-                    fs.copyFileSync(full, target);
-                    if (!fs.existsSync(target) || fs.statSync(target).size !== fs.statSync(full).size) {
-                        return sendJSON(res, 500, { error: 'Copy into the archive did not verify; nothing was removed' });
-                    }
-                    fs.unlinkSync(full);
-                }
-                invalidateDocCache();   // a file left the active tree — refresh the scan cache
-                const newRel = path.relative(path.resolve(root), target).replace(/\\/g, '/');
-                console.log('[ARCHIVE] ' + rel + '  ->  ' + newRel);
-                return sendJSON(res, 200, { success: true, archivedTo: newRel });
-            } catch (e) {
-                console.error('[ARCHIVE] failed for ' + rel + ': ' + e.message);
-                return sendJSON(res, 500, { error: 'Could not archive that file: ' + e.message });
-            }
+            const r = archiveDocFile(rel);
+            return sendJSON(res, r.status, r.body);
         });
+    }
+
+    /* Replace one evidence file with a newer version — the "keep it current each year"
+       action on a compliance card.
+
+       POST /api/doc-replace?path=<relPath of the file being replaced>   (multipart file)
+
+       The NEW file is written first, beside the old one, and only once it is safely on
+       disk is the old one moved to _Archive. So a failure at any point leaves the item
+       with at least one copy of its evidence; it can never end up with none.
+
+       Naming. The new file keeps the OLD file's item prefix and evidence-type tag —
+       "CB2 [dcfs-license] - " — so it is still attributed to the same item and the same
+       evidence row stays blue, but takes the NEW file's own name after it. A renewed
+       licence is named for its new expiry, not left wearing last year's date. A file with
+       no such prefix (one living inside an item's own folder) simply keeps the new
+       file's name, in the same folder. Never overwrites: a taken name gets a dated
+       suffix, as every other upload does. */
+    if (req.method === 'POST' && url.startsWith('/api/doc-replace')) {
+        if (!checkAuth(req, res)) return;
+        const qs = new URLSearchParams(req.url.split('?')[1] || '');
+        const oldRel = String(qs.get('path') || '').trim();
+        const oldFull = resolveDocPath(oldRel);
+        if (!oldRel || !oldFull || !fs.existsSync(oldFull) || !fs.statSync(oldFull).isFile()) {
+            return sendJSON(res, 404, { error: 'The file being replaced is not in the library' });
+        }
+        // Refuse up front if the old copy could not be archived afterwards, so we never
+        // write a new file and then strand two "current" copies side by side.
+        const plan = archiveTargetFor(oldRel);
+        if (plan.error) return sendJSON(res, 400, { error: plan.error });
+        const folder = path.dirname(oldFull);
+
+        const MAX = 40 * 1024 * 1024;
+        let body = [], size = 0, aborted = false;
+        req.on('data', chunk => {
+            if (aborted) return;
+            size += chunk.length;
+            if (size > MAX) {
+                aborted = true;
+                sendJSON(res, 413, { error: 'File is larger than 40 MB' });
+                req.destroy();
+                return;
+            }
+            body.push(chunk);
+        });
+        req.on('end', () => {
+            if (aborted) return;
+            const ct = req.headers['content-type'] || '';
+            const boundary = ct.split('boundary=')[1];
+            if (!boundary) return sendJSON(res, 400, { error: 'Not a file upload' });
+            const parts = Buffer.concat(body).toString('binary').split('--' + boundary);
+            for (const part of parts) {
+                if (!part.includes('filename=')) continue;
+                const m = part.match(/filename="([^"]*)"/);
+                if (!m || !m[1]) continue;
+                let safe = path.basename(m[1].replace(/\0/g, ''))
+                    .replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '').trim();
+                if (!safe) safe = 'upload';
+                const ext = path.extname(safe).toLowerCase();
+                const ALLOWED = ['.pdf', '.png', '.jpg', '.jpeg', '.docx', '.xlsx', '.doc', '.xls', '.txt'];
+                if (!ALLOWED.includes(ext)) {
+                    return sendJSON(res, 400, { error: 'That file type is not accepted (' + (ext || 'no extension') + ')' });
+                }
+                const headerEnd = part.indexOf('\r\n\r\n');
+                if (headerEnd < 0) continue;
+                const data = Buffer.from(part.slice(headerEnd + 4, part.lastIndexOf('\r\n')), 'binary');
+                if (!data.length) return sendJSON(res, 400, { error: 'That file was empty' });
+
+                const name = docReplacementName(path.basename(oldFull), safe);
+                const nExt = path.extname(name);
+                const nStem = name.slice(0, name.length - nExt.length);
+                let target = path.join(folder, name);
+                if (fs.existsSync(target)) {
+                    const stamp = new Date().toISOString().slice(0, 10);
+                    let n = 1;
+                    do {
+                        target = path.join(folder, nStem + ' (' + stamp + (n > 1 ? ' ' + n : '') + ')' + nExt);
+                        n++;
+                    } while (fs.existsSync(target) && n < 50);
+                }
+                try {
+                    fs.writeFileSync(target, data);
+                } catch (e) {
+                    console.error('[DOC REPLACE] write failed:', e.message);
+                    return sendJSON(res, 500, { error: 'Could not save the new version; the old one is untouched' });
+                }
+                invalidateDocCache();
+                const root = findDocRoot();
+                const newRel = path.relative(root, target).replace(/\\/g, '/');
+                // New copy is safe on disk. Now retire the old one.
+                const a = archiveDocFile(oldRel);
+                if (a.status !== 200) {
+                    /* Both copies are now present — not ideal, but no evidence is lost, and
+                       saying so plainly lets the office remove the old one by hand. */
+                    console.error('[DOC REPLACE] saved ' + newRel + ' but could not archive ' + oldRel);
+                    return sendJSON(res, 200, {
+                        success: true, partial: true, name: path.basename(target), relPath: newRel,
+                        warning: 'The new version was saved, but the old one could not be moved to the archive ('
+                            + (a.body && a.body.error) + '). Remove the old one by hand.'
+                    });
+                }
+                console.log('[DOC REPLACE] ' + oldRel + '  =>  ' + newRel);
+                return sendJSON(res, 200, {
+                    success: true, name: path.basename(target), relPath: newRel,
+                    archivedTo: a.body.archivedTo
+                });
+            }
+            sendJSON(res, 400, { error: 'No file found in the upload' });
+        });
+        return;
+    }
+
+    /* Export the monitoring evidence as one ZIP laid out exactly like the monitor's
+       SharePoint site — see buildMonitoringExport() for how files are placed. */
+    if (req.method === 'GET' && url.startsWith('/api/monitoring-export')) {
+        if (!checkAuth(req, res)) return;
+        const qs = new URLSearchParams(req.url.split('?')[1] || '');
+        const program = qs.get('program') === 'PFA' ? 'PFA' : 'PI';
+        const year = resolveSchoolYear(qs.get('year'));
+        let plan;
+        try { plan = buildMonitoringExport(program, year); }
+        catch (e) {
+            console.error('[EXPORT] plan failed:', e);
+            return sendJSON(res, 500, { error: 'Could not build the export: ' + e.message });
+        }
+        if (plan.error) return sendJSON(res, plan.status || 500, { error: plan.error });
+        const fileName = plan.zipName.replace(/[^\w .()-]/g, '_') + '.zip';
+        try {
+            res.writeHead(200, {
+                'Content-Type': 'application/zip',
+                'Content-Disposition': 'attachment; filename="' + fileName + '"',
+                'Cache-Control': 'no-store',
+                'X-Export-Files': String(plan.entries.length)
+            });
+            writeZip(res, plan.entries);   // streams; ends the response itself
+        } catch (e) {
+            console.error('[EXPORT] zip failed:', e);
+            try { res.end(); } catch (e2) { /* already gone */ }
+        }
+        return;
     }
 
     // Check a file out or back in. Sending a blank name checks it back in.
