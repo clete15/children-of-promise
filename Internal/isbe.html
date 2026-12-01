@@ -523,6 +523,11 @@
         .lic-fields label { display:flex;flex-direction:column;gap:3px;font-size:0.68rem;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.03em; }
         .lic-fields input { padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:0.8rem;font-weight:500;font-family:inherit; }
         .lic-fields input:focus { outline:none;border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,0.1); }
+        .lic-actions { display:flex;align-items:center;gap:10px;margin-top:11px; }
+        .lic-save { font:inherit;font-size:0.74rem;font-weight:700;background:#2563eb;color:#fff;border:none;padding:6px 15px;border-radius:6px;cursor:pointer; }
+        .lic-save:disabled { background:#cbd5e1;color:#64748b;cursor:default; }
+        .lic-msg { font-size:0.72rem;font-weight:600;color:#166534; }
+        .lic-msg.bad { color:#b91c1c; }
 
         /* School year picker in the roster header */
         .year-picker { margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0; }
@@ -4263,7 +4268,12 @@ const PICC_ITEMS = [
             'C. Working toward the next advanced ExceleRate level',
             'D. Description of the evidence of that work'
         ],
-        evidence: 'DCFS license, ExceleRate award letter and report dates, Early Head Start federal monitoring report if applicable.',
+        /* No Early Head Start evidence row: we are not an Early Head Start / Head Start
+           program, so that document does not exist for us and its upload row could never
+           turn blue — a permanently unsatisfiable line on the card reads as an item we
+           are failing. Sub-item B below still records that the reviewer asks about EHS
+           alignment "if applicable", because that is their checklist, not ours. */
+        evidence: 'DCFS license, ExceleRate award letter and report dates.',
         // Renders the site-level DCFS license panel (number + effective/expiry +
         // countdown) inside this item. The license is not a per-year value.
         licensePanel: true
@@ -4853,6 +4863,14 @@ async function saveSiteSetting(key, value) {
 // The DCFS license as three stored settings.
 const LICENSE_KEYS = { number: 'dcfsLicenseNumber', effective: 'dcfsLicenseEffective', expires: 'dcfsLicenseExpires' };
 
+/* Unsaved-edit state for the licence panel, declared here so licensePanelHtml() below
+   can read it without depending on where the rest of the handlers sit in the file.
+   licenseMsg/licenseMsgBad are kept outside the markup because saveLicense() re-renders
+   the panel, and the confirmation has to survive that rebuild. */
+let licenseDirty = false;
+let licenseMsg = '';
+let licenseMsgBad = false;
+
 // License status from the stored expiry, with escalating urgency. 60 days is the
 // window worth acting on since a DCFS renewal takes time to process.
 function licenseStatus() {
@@ -4874,16 +4892,110 @@ function licensePanelHtml() {
     return '<div class="lic-panel">'
         + '<div class="lic-head">DCFS License <span class="lic-pill lic-' + st.state + '">' + st.text + '</span></div>'
         + '<div class="lic-fields">'
-        + '<label>License #<input type="text" value="' + num + '" onchange="saveLicenseField(\'number\',this.value)" placeholder="e.g. 190206-13"></label>'
-        + '<label>Effective<input type="date" value="' + eff + '" onchange="saveLicenseField(\'effective\',this.value)"></label>'
-        + '<label>Expires<input type="date" value="' + exp + '" onchange="saveLicenseField(\'expires\',this.value)"></label>'
+        + '<label>License #<input type="text" id="licNumber" value="' + num + '" oninput="markLicenseDirty()" placeholder="e.g. 190206-13"></label>'
+        + '<label>Effective<input type="date" id="licEffective" value="' + eff + '" oninput="markLicenseDirty()"></label>'
+        + '<label>Expires<input type="date" id="licExpires" value="' + exp + '" oninput="markLicenseDirty()"></label>'
+        + '</div>'
+        + '<div class="lic-actions">'
+        + '<button type="button" class="lic-save" id="licSave" onclick="saveLicense()"'
+        + (licenseDirty ? '' : ' disabled') + '>Save license</button>'
+        + '<span class="lic-msg' + (licenseMsgBad ? ' bad' : '') + '" id="licMsg">'
+        + escapeHtml(licenseMsg) + '</span>'
         + '</div></div>';
 }
 
-function saveLicenseField(which, value) {
-    saveSiteSetting(LICENSE_KEYS[which], value);
-    // Re-render so the status pill updates at once.
-    if (activeComplianceProgram === 'piCompliance') loadCompliance();
+/* The three license fields save together, on an explicit Save, rather than one at a
+   time on blur.
+
+   They used to save on `onchange`, which meant leaving a field wrote it to the server
+   and re-rendered the whole compliance list underneath you — no confirmation that
+   anything had saved, and the panel jumping while you were part-way through typing
+   three related values. Worse, a half-entered licence (number in, dates not yet) was
+   already stored, and the expiry is what drives the CB2 pill and the 60-day countdown.
+   One Save for the set means the countdown only ever changes when you say it should.
+
+   licenseMsg/licenseMsgBad survive the re-render below so the confirmation is still
+   there after the panel rebuilds — they are declared up beside LICENSE_KEYS. */
+function markLicenseDirty() {
+    licenseDirty = true;
+    licenseMsg = ''; licenseMsgBad = false;
+    const b = document.getElementById('licSave');
+    if (b) b.disabled = false;
+    const m = document.getElementById('licMsg');
+    if (m) { m.textContent = ''; m.className = 'lic-msg'; }
+}
+
+/* Writes the three settings and says whether they all landed.
+
+   Deliberately not saveSiteSetting: that updates the in-memory copy BEFORE the request
+   and swallows any failure, so a write that never reached the database still left the
+   panel — and the CB2 compliance pill — showing an expiry date the server did not have.
+   Here the local copy is updated only after the server confirms each one. */
+async function saveLicenseFields(vals) {
+    const entries = [
+        [LICENSE_KEYS.number, vals.number],
+        [LICENSE_KEYS.effective, vals.effective],
+        [LICENSE_KEYS.expires, vals.expires]
+    ];
+    for (const [key, value] of entries) {
+        try {
+            const res = await apiFetch('/api/site-settings', {
+                method: 'POST',
+                body: JSON.stringify({ key: key, value: value })
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const d = await res.json().catch(() => ({}));
+            if (d && d.error) throw new Error(d.error);
+            siteSettings[key] = value;
+        } catch (e) {
+            console.error('[LICENSE] could not save ' + key, e);
+            return { ok: false, key: key };
+        }
+    }
+    return { ok: true };
+}
+
+async function saveLicense() {
+    const num = document.getElementById('licNumber');
+    const eff = document.getElementById('licEffective');
+    const exp = document.getElementById('licExpires');
+    if (!num || !eff || !exp) return;
+    const btn = document.getElementById('licSave');
+    const msg = document.getElementById('licMsg');
+    const say = (text, bad) => {
+        licenseMsg = text; licenseMsgBad = !!bad;
+        if (msg) { msg.textContent = text; msg.className = 'lic-msg' + (bad ? ' bad' : ''); }
+    };
+
+    /* An expiry before the effective date is a typing slip, and it would quietly drive
+       the countdown and the pill to "expired". Catch it here rather than store it. */
+    if (eff.value && exp.value && exp.value < eff.value) {
+        say('The expiry date is before the effective date.', true);
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving\u2026'; }
+    say('');
+    const r = await saveLicenseFields({
+        number: num.value.trim(), effective: eff.value, expires: exp.value
+    });
+    if (btn) btn.textContent = 'Save license';
+    if (!r.ok) {
+        if (btn) btn.disabled = false;
+        say('Could not save \u2014 the licence may be partly saved. Try again.', true);
+        return;
+    }
+    licenseDirty = false;
+    say('Saved.');
+
+    /* Re-render so BOTH pills agree: this panel's own, and CB2's card status, which is
+       computed from the same expiry. Scroll position is kept, because this panel is long
+       and the licence sits well down it — the old per-field save lost your place every
+       time. */
+    const panel = document.getElementById('compliancePanel');
+    const keep = panel ? panel.scrollTop : 0;
+    if (activeComplianceProgram === 'piCompliance') await loadCompliance();
+    if (panel) panel.scrollTop = keep;
 }
 
 /* Live per-child evidence roll-up for an item backed by roster columns.
