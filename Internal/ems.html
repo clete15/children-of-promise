@@ -19,6 +19,11 @@
             border-bottom:none;border-radius:12px 0 0 0;font-size:0.8rem;font-family:inherit;
             background:var(--sp-field-bg,var(--sp-surface));color:var(--sp-text);}
         .em-search:focus { outline:none;background:var(--sp-surface);box-shadow:inset 0 0 0 1.5px var(--primary); }
+        /* Required-but-empty (highlightEmptyFields). Outline only: the field keeps its
+           themed fill and text, so it stays readable in dark mode and so does a select's
+           option list. */
+        .needs-value { border-color:#f59e0b !important; box-shadow:0 0 0 2px rgba(245,158,11,0.28) !important; }
+        .needs-value-box { outline:2px solid rgba(245,158,11,0.7); outline-offset:1px; border-radius:4px; }
         /* Jumping straight to a match is the point — search across every room, not just
            the one on screen, so a name typed while looking at "Toddlers" still finds a
            child enrolled in "Pre-School" instead of coming back empty. */
@@ -691,7 +696,8 @@ function cancelNew() {
     isNewMode = false;
     waitlistId = null;
     // Clear the "needs attention" highlights applied by highlightEmptyFields().
-    document.querySelectorAll('[style*="fffbeb"]').forEach(el => { el.style.background = ''; el.style.borderColor = ''; });
+    document.querySelectorAll('.needs-value').forEach(el => el.classList.remove('needs-value'));
+    document.querySelectorAll('.needs-value-box').forEach(el => el.classList.remove('needs-value-box'));
     document.getElementById('btnUpdate').style.display = '';
     document.getElementById('btnNewStudent').style.display = '';
     document.getElementById('btnSaveNew').style.display = 'none';
@@ -970,18 +976,23 @@ function maybePrefillFromWaitlist() {
     showNotification(`Pre-filling from waiting list: ${d.firstName} ${d.lastName}. Complete highlighted fields.`, 'info');
 }
 
-// Flags required-but-empty fields in amber until the user fills them in.
+/* Flags required-but-empty fields until the user fills them in.
+
+   With a CLASS (.needs-value, styled in the <style> block), not an inline background.
+   It used to paint the field cream (#fffbeb), which was written for the light theme. In
+   dark mode the field's text stays white, so a flagged field read white-on-cream — and a
+   <select>'s open option list takes the select's background, so the Room list became a
+   column of near-invisible names. The class leaves the field's own themed fill and text
+   alone and adds an amber outline, which reads in both themes. */
 function highlightEmptyFields() {
     const fields = ['firstName','lastName','birthDate','startDate','roomNumber','category','pfaPiNa','householdIncome','householdSize'];
     fields.forEach(id => {
         const el = document.getElementById(id);
         if (!el || el.value) return;
-        el.style.background = '#fffbeb';
-        el.style.borderColor = '#f59e0b';
+        el.classList.add('needs-value');
         const clear = function handler() {
             if (this.value) {
-                this.style.background = '';
-                this.style.borderColor = '';
+                this.classList.remove('needs-value');
                 this.removeEventListener('change', handler);
                 this.removeEventListener('input', handler);
             }
@@ -995,12 +1006,11 @@ function highlightEmptyFields() {
         dayIds.forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
-            el.parentElement.style.background = '#fffbeb';
-            el.parentElement.style.borderRadius = '4px';
+            el.parentElement.classList.add('needs-value-box');
             el.addEventListener('change', function handler() {
                 dayIds.forEach(d => {
                     const p = document.getElementById(d)?.parentElement;
-                    if (p) p.style.background = '';
+                    if (p) p.classList.remove('needs-value-box');
                 });
                 el.removeEventListener('change', handler);
             });
