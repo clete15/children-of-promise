@@ -774,12 +774,12 @@ function handleStatusChange(id, selectEl) {
 /* Commit any typed note, then add a "[Status] changed" marker section, both stamped. */
 async function startStatusNote(id, status) {
     try {
-        let full = currentNotes(id);
+        // Rebuilt from its sections so any old "?" dividers are rewritten as SECTION_SEP.
+        const secs = noteSections(currentNotes(id));
         const typed = buildSection(id);          // whatever is in the textarea now
-        if (typed) full = full ? full + SECTION_SEP + typed : typed;
-        const marker = '[' + status + ']  \u2014 ' + nowStamp();
-        full = full ? full + SECTION_SEP + marker : marker;
-        await persistNotes(id, full);
+        if (typed) secs.push(typed);
+        secs.push('[' + status + ']  \u2014 ' + nowStamp());
+        await persistNotes(id, secs.join(SECTION_SEP));
         const el = document.getElementById('notes-' + id); if (el) el.value = '';
     } catch (e) { /* status already saved; a note-log hiccup is non-fatal */ }
 }
@@ -799,12 +799,26 @@ async function updateStatusAPI(id, status) {
    dated entries in that one line, sections are joined by SECTION_SEP. Each section is
    its own dated note (optionally prefixed with a [Status] tag when the status changed).
    The cell shows past sections as read-only stacked blocks; the textarea is only ever
-   the NEW note being written. */
-const SECTION_SEP = ' \u2016 ';   // ‖ — safe on one line, never typed by a user
+   the NEW note being written.
+
+   WHY ¶ AND NOT ‖. The divider used to be ‖ (U+2016). The server's esc() writes plain
+   '...' literals, not N'...', so SQL Server converts every saved string to the
+   database's Western code page — and ‖ is not in it, so it was stored as "?". The page
+   rendered fine straight after a save (it re-draws from what it just sent), then on the
+   next load every divider was "?" and the whole log collapsed into one box. ¶ (U+00B6)
+   IS in that code page, so it survives the round trip.
+
+   Old logs still hold "?" where a divider was. Every section ends with its date stamp
+   ("— 12/7/2026, 2:10 PM"), so a "?" that directly follows a stamp is read as a divider.
+   A question mark anywhere else in a note is left alone. The next save rewrites the
+   whole log with ¶, so old rows heal themselves as they are touched. */
+const SECTION_SEP = ' \u00b6 ';   // ¶
+const LEGACY_SEP_AFTER_STAMP = /(\d{1,2}\/\d{1,2}\/\d{4},\s*\d{1,2}:\d{2}\s*[AP]M)\s+\?\s+/g;
 
 function noteSections(str) {
     return String(str || '')
-        .split(/\s*\u2016\s*/)
+        .replace(LEGACY_SEP_AFTER_STAMP, '$1 \u00b6 ')
+        .split(/\s*[\u00b6\u2016]\s*/)
         .map(s => s.trim())
         .filter(Boolean);
 }
@@ -889,8 +903,8 @@ async function saveNotes(id, tag) {
         if (b) { b.textContent = 'Empty'; setTimeout(() => b.textContent = 'Save', 1200); }
         return;
     }
-    const existing = currentNotes(id);
-    const full = existing ? existing + SECTION_SEP + sec : sec;
+    // Rebuilt from its sections so any old "?" dividers are rewritten as SECTION_SEP.
+    const full = noteSections(currentNotes(id)).concat([sec]).join(SECTION_SEP);
     try {
         await persistNotes(id, full);
         const el = document.getElementById('notes-' + id); if (el) el.value = '';
