@@ -152,6 +152,20 @@
         .mr-c-rmonth { width:70px; }
         .mr-c-ryear { width:170px; }
         .fp-table.mr-rev thead th { white-space:normal;line-height:1.25;vertical-align:bottom; }
+        /* Annual Financial Report: the WINS form's sections and lines */
+        .afr-sec { border:1px solid var(--sp-border);border-radius:9px;margin:0 0 14px;padding:6px 16px 10px;max-width:900px; }
+        .afr-sec legend { font-size:0.95rem;font-weight:800;color:var(--sp-accent);padding:0 6px; }
+        .afr-line { display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--sp-border);font-size:0.82rem;color:var(--sp-text); }
+        .afr-line:last-child { border-bottom:0; }
+        .afr-line > label,.afr-line > span { flex:1 1 320px; }
+        .afr-ind { padding-left:22px; }
+        .afr-in { display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end; }
+        .afr-in input[type="text"] { width:150px;text-align:right;padding:5px 8px;border:1px solid var(--sp-border-in);border-radius:6px;background:var(--sp-field-bg);color:var(--sp-text);font:inherit; }
+        .afr-in input.mr-bad { border-color:var(--sp-bad-fg);background:var(--sp-bad-bg); }
+        .afr-ro { display:inline-block;min-width:150px;text-align:right;font-weight:800;color:var(--sp-text); }
+        .afr-from { font-size:0.72rem;color:var(--sp-muted); }
+        .afr-text { flex:1 0 100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--sp-border-in);border-radius:6px;background:var(--sp-field-bg);color:var(--sp-text);font:inherit;font-size:0.8rem;resize:vertical; }
+        .afr-yn { display:inline-flex;align-items:center;gap:4px;font-size:0.8rem; }
         .mr-note { max-width:520px; }
         .mr-addrow td { padding:4px 8px;background:var(--sp-surface); }
         .mr-grid { table-layout:fixed; }
@@ -267,6 +281,10 @@
             <button role="tab" aria-selected="false" id="navMonthly" onclick="showPanel('monthly')">
                 <span class="nav-sub">Monthly Reporting</span>
             </button>
+            <!-- ISBE's WINS CACFP Annual Financial Report, filled from the Monthly Reporting sheets. -->
+            <button role="tab" aria-selected="false" id="navAfr" onclick="showPanel('afr')">
+                <span class="nav-sub nav-2l">Annual Financial<br>Reports</span>
+            </button>
             <!-- Opens the blank training sheet to run + sign a NEW session. Not a tab
                  panel (it is a standalone handout served from the Handouts folder), so
                  it is an anchor styled like the nav buttons rather than a showPanel tab. -->
@@ -339,15 +357,19 @@ async function init() {
 
 function showPanel(panel) {
     // Leaving Monthly Reporting with unsaved entries: ask first, so a tab click cannot lose them.
-    if (currentPanel === 'monthly' && panel !== 'monthly' && window.MonthlyReporting
-        && MonthlyReporting.anyDirty() && !confirm('You have unsaved Monthly Reporting changes. Leave without saving?')) return;
+    const mrPanel = p => p === 'monthly' || p === 'afr';
+    if (mrPanel(currentPanel) && panel !== currentPanel && window.MonthlyReporting && MonthlyReporting.anyDirty()) {
+        if (!confirm('You have unsaved ' + (currentPanel === 'afr' ? 'Annual Financial Report' : 'Monthly Reporting')
+            + ' changes. Leave without saving?')) return;
+        MonthlyReporting.discard();   // left unsaved = gone, so no other tab shows them
+    }
     currentPanel = panel;
     // Header controls belong to one panel (Monthly Reporting puts its fiscal-year picker here).
     const headTools = document.getElementById('fpHeadTools');
     if (headTools) headTools.innerHTML = '';
     // Monthly Reporting's twelve-month sheets get the full screen width; other tabs keep theirs.
     const layout = document.querySelector('.fp-layout');
-    if (layout) layout.classList.toggle('fp-layout-wide', panel === 'monthly');
+    if (layout) layout.classList.toggle('fp-layout-wide', mrPanel(panel));
     document.querySelectorAll('.fp-sidebar button').forEach(b => {
         b.classList.remove('active');
         b.setAttribute('aria-selected', 'false');
@@ -433,6 +455,12 @@ function showPanel(panel) {
         document.getElementById('fpTitle').textContent = 'Monthly Reporting';
         if (window.MonthlyReporting) MonthlyReporting.open();
         else document.getElementById('fpBody').innerHTML = '<div class="fp-error">Monthly Reporting did not load. Hard-refresh the page (Ctrl+Shift+R).</div>';
+    } else if (panel === 'afr') {
+        document.getElementById('navAfr').classList.add('active');
+        document.getElementById('navAfr').setAttribute('aria-selected', 'true');
+        document.getElementById('fpTitle').textContent = 'Annual Financial Reports';
+        if (window.MonthlyReporting) MonthlyReporting.open('afr');
+        else document.getElementById('fpBody').innerHTML = '<div class="fp-error">Annual Financial Reports did not load. Hard-refresh the page (Ctrl+Shift+R).</div>';
     }
 }
 

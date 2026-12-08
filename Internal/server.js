@@ -6396,7 +6396,8 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
        save is refused (409) instead of silently overwriting their entries. A failed read
        is a 500, never an empty sheet (sql-reads steering). */
     if (url.startsWith('/api/monthly-reporting') && (req.method === 'GET' || req.method === 'PUT')) {
-        const MR_BOOKS = { revenue: 'admin', foodcosts: 'staff', overhead: 'admin', personnel: 'admin' };
+        // afr = the CACFP Annual Financial Report worksheet (one per fiscal year), copied into WINS.
+        const MR_BOOKS = { revenue: 'admin', foodcosts: 'staff', overhead: 'admin', personnel: 'admin', afr: 'admin' };
         const qs = new URLSearchParams(req.url.split('?')[1] || '');
         const book = qs.get('book') || '';
         const fy = qs.get('fy') || '';
