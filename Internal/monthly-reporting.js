@@ -241,6 +241,15 @@
             const { dc, r } = c;
             setPath(dc.data, inp.dataset.path, inp.value);
             if (inp.dataset.num) inp.classList.toggle('mr-bad', !cellValue(inp.value).ok);
+            // A yellow (estimated) Personnel cell that is typed over is a real figure now.
+            if (inp.dataset.est) {
+                const [g, i, , m] = inp.dataset.path.split('.');
+                const p = (dc.data[g] || [])[+i];
+                if (p && p.est) { delete p.est[m]; if (!Object.keys(p.est).length) delete p.est; }
+                delete inp.dataset.est;
+                inp.classList.remove('mr-hl');
+                inp.removeAttribute('title');
+            }
             markDirty(dc);
             applyTotals(box, r.totals(dc.data));
         });
@@ -563,7 +572,12 @@
                     : '<tr class="mr-group"><th colspan="15" scope="colgroup">' + title + '</th></tr>';
                 d[g].forEach((p, i) => {
                     h += '<tr><th scope="row">' + textInput(g + '.' + i + '.name', p.name, title + ' name ' + (i + 1)) + '</th>'
-                        + FY_MONTHS.map(m => '<td>' + numInput(g + '.' + i + '.cells.' + m, (p.cells || {})[m] || '', ' aria-label="' + esc(p.name) + ' ' + PER_LABEL[m] + '"') + '</td>').join('')
+                        + FY_MONTHS.map(m => {
+                            // Yellow = an estimate (no signed form for that month). Typing over it clears the flag.
+                            const est = !!(p.est || {})[m] && String((p.cells || {})[m] || '').trim() !== '';
+                            return '<td>' + numInput(g + '.' + i + '.cells.' + m, (p.cells || {})[m] || '', ' aria-label="' + esc(p.name) + ' ' + PER_LABEL[m]
+                                + (est ? ' (estimate)" data-est="1" title="Estimate: no signed form for this month"' : '"')) + '</td>';
+                        }).join('')
                         + '<td class="center mr-strong" data-total="' + g + 'r' + i + '"></td>'
                         + '<td class="center"><button type="button" class="mr-x" data-act="del" data-arg="' + g + ':' + i + '" aria-label="Remove ' + esc(p.name) + '">✕</button></td></tr>';
                 });
@@ -593,11 +607,14 @@
                 });
                 rates += '</tbody></table></div>';
             }
-            return '<div class="mr-sheet-head"><h3>Personnel Activity Calculations, ' + fyLabel(MR.fy) + '</h3>'
+            const anyEst = ['operational', 'admin'].some(g => d[g].some(p => p.est && Object.keys(p.est).length));
+            return ('<div class="mr-sheet-head"><h3>Personnel Activity Calculations, ' + fyLabel(MR.fy) + '</h3>'
                 + (fromSchedule ? '<div class="mr-tools"><button type="button" class="fp-btn" data-act="syncSched">Fill from schedule</button></div>' : '') + '</div>'
                 + (fromSchedule ? '<p class="mr-hint">Filled from the staff scheduler each time a week is saved there. Months fill in as their weeks are saved.</p>' : '')
                 + '<div class="fp-table-wrap"><table class="fp-table mr-grid mr-wide">' + monthCols(true) + '<tbody>'
-                + group('operational', 'Operational', true) + group('admin', 'Admin', false) + '</tbody></table></div>' + rates;
+                + group('operational', 'Operational', true) + group('admin', 'Admin', false) + '</tbody></table></div>'
+                + (anyEst ? '<div class="mr-note"><span class="mr-swatch" aria-hidden="true"></span><span>Yellow = estimate, no signed form for that month. Typing the real figure over it clears the yellow.</span></div>' : '')
+                + rates).replace(/(<input[^>]*data-est="1"[^>]*class=")/g, '$1mr-hl ');
         },
         viewOnly: { syncSched: true },
         totals(d) {

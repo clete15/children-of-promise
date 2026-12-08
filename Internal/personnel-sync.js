@@ -202,6 +202,7 @@ ELSE SELECT 'MR_CONFLICT=' + CAST(ISNULL(@v, 0) AS VARCHAR(12));`);
                 const v = String(round2(d * hpd * rate));
                 p.cells = p.cells || {};
                 if (p.cells[month] !== v) { p.cells[month] = v; changed++; }
+                clearEstimate(p, month);
             });
         }
         if (!changed && !ratesAdded) return { ok: true, changed: 0, unmatched: Object.keys(unmatched) };
@@ -249,6 +250,14 @@ ELSE SELECT 'MR_CONFLICT=' + CAST(ISNULL(@v, 0) AS VARCHAR(12));`);
         return { days: out };
     }
 
+    /* A row's `est` map flags months whose figure is an estimate (shown yellow on the
+       sheet). Once a real figure is written for that month the flag goes. */
+    function clearEstimate(p, month) {
+        if (!p.est || !p.est[month]) return;
+        delete p.est[month];
+        if (!Object.keys(p.est).length) delete p.est;
+    }
+
     /* Write specific cells on the sheet: updates = [{ group:'operational'|'admin', name, month, value }].
        Used when a report is signed (so the sheet matches the signed paper) and when the
        hand-entered hours of someone like Sara are saved. Creates the row if it is missing. */
@@ -269,6 +278,7 @@ ELSE SELECT 'MR_CONFLICT=' + CAST(ISNULL(@v, 0) AS VARCHAR(12));`);
             const v = u.value == null || u.value === '' ? '' : String(u.value);
             if (v === '') { if (row.cells[u.month] != null) { delete row.cells[u.month]; changed++; } }
             else if (row.cells[u.month] !== v) { row.cells[u.month] = v; changed++; }
+            if (row.est && row.est[u.month]) { clearEstimate(row, u.month); changed++; }
         });
         if (!changed) return { ok: true, changed: 0 };
         const w = writeDoc(parseInt(fy, 10), doc, cur.version, by || 'activity report');
