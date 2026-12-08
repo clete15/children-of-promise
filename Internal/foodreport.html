@@ -243,14 +243,14 @@
             <button class="active" role="tab" aria-selected="true" id="navFood" onclick="showPanel('food')">
                 <span class="nav-label">Overview</span>
             </button>
+            <button role="tab" aria-selected="false" id="navMenus" onclick="showPanel('menus')">
+                <span class="nav-sub">Weekly Menus</span>
+            </button>
             <button role="tab" aria-selected="false" id="navRoster" onclick="showPanel('roster')">
                 <span class="nav-sub">Full Roster</span>
             </button>
             <button role="tab" aria-selected="false" id="navCount" onclick="showPanel('countPicker')">
-                <span class="nav-sub nav-2l">Meal Participation and<br>Attendance Sheets</span>
-            </button>
-            <button role="tab" aria-selected="false" id="navMenus" onclick="showPanel('menus')">
-                <span class="nav-sub">Weekly Menus</span>
+                <span class="nav-sub nav-2l">Daily Meal and<br>Attendance Sheets</span>
             </button>
             <button role="tab" aria-selected="false" id="navRecap" onclick="showPanel('recapPicker')">
                 <span class="nav-sub nav-2l">Monthly Meal<br>Recap Sheets</span>
@@ -361,7 +361,7 @@ function showPanel(panel) {
     } else if (panel === 'countPicker') {
         document.getElementById('navCount').classList.add('active');
         document.getElementById('navCount').setAttribute('aria-selected', 'true');
-        document.getElementById('fpTitle').textContent = 'Meal Participation and Attendance Sheets';
+        document.getElementById('fpTitle').textContent = 'Daily Meal and Attendance Sheets';
         const now = new Date();
         const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
         const months = [];
