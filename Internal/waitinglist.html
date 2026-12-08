@@ -664,7 +664,7 @@ function renderTable() {
             <td>${programSelect(r)}</td>
             <td><div class="flag-list"><span class="flag-score ${scoreClass}">${score} pts</span>${flags}</div></td>
             <td><span class="submitted-date">${date}</span></td>
-            <td><input type="date" class="reqstart-input" id="reqstart-${r.Id}" value="${(r.ChildStartDate && r.ChildStartDate !== 'NULL') ? r.ChildStartDate.split(' ')[0] : ''}" onchange="saveStartDate(${parseInt(r.Id)}, this)" title="Requested start date — editable; the projection sorts the waiting list by this date"></td>
+            <td><input type="date" class="reqstart-input" id="reqstart-${r.Id}" value="${(r.ChildStartDate && r.ChildStartDate !== 'NULL') ? r.ChildStartDate.split(' ')[0] : ''}" oninput="queueStartDate(${parseInt(r.Id)}, this)" onchange="queueStartDate(${parseInt(r.Id)}, this)" onblur="saveStartDate(${parseInt(r.Id)}, this)" onkeydown="if(event.key==='Enter'){event.preventDefault();saveStartDate(${parseInt(r.Id)}, this);}" title="Requested start date — editable; the projection sorts the waiting list by this date"></td>
             <td>
                 <select class="status-select" id="status-${r.Id}" onchange="handleStatusChange(${parseInt(r.Id)}, this)">
                     <option value="Pending" ${status==='Pending'?'selected':''}>Pending</option>
@@ -916,9 +916,36 @@ async function saveNotes(id, tag) {
 /* Save the edited requested start date (ChildStartDate). An empty value clears it.
    The projection sorts the waiting list by this date, so changing it here reorders
    who seats first. Brief green/red border flash confirms the save. */
+/* Saving waits until the date is finished.
+
+   It used to save on every `change`, and a date box fires change as each year digit is
+   typed — after the first one it reads 0002-01-15. The save then DISABLED the box,
+   which throws focus out of it, so the rest of the year was lost and either year 0002
+   or the old date was what got stored. Now:
+     - typing only schedules a save, which waits for a pause, and
+     - leaving the box (or pressing Enter) saves at once,
+     - a year before 2000 is treated as still being typed and never saved,
+     - the box is never disabled, so typing is never interrupted.
+   The saved value is also written back into the loaded record, so a re-sort or redraw
+   shows the new date instead of the one the page loaded with. */
+const startDateTimers = {};
+function queueStartDate(id, el) {
+    clearTimeout(startDateTimers[id]);
+    startDateTimers[id] = setTimeout(() => saveStartDate(id, el), 1500);
+}
+function startDateIsComplete(val) {
+    if (!val) return true;                                   // clearing is a real value
+    const m = /^(\d{4})-\d{2}-\d{2}$/.exec(val);
+    return !!m && parseInt(m[1], 10) >= 2000 && parseInt(m[1], 10) <= 2100;
+}
 async function saveStartDate(id, el) {
+    clearTimeout(startDateTimers[id]);
     const val = (el.value || '').trim();   // 'YYYY-MM-DD' or '' to clear
-    el.disabled = true;
+    if (!startDateIsComplete(val)) return;  // still typing the year
+    const row = allRows.find(r => String(r.Id) === String(id));
+    const before = row && row.ChildStartDate && row.ChildStartDate !== 'NULL'
+        ? String(row.ChildStartDate).split(' ')[0] : '';
+    if (val === before) return;             // nothing changed
     try {
         const res = await apiFetch(`/api/waitinglist/${id}`, {
             method: 'PUT',
@@ -926,14 +953,14 @@ async function saveStartDate(id, el) {
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
+        if (row) row.ChildStartDate = val;
         el.style.outline = '2px solid var(--sp-good-fg, #16a34a)';
-        setTimeout(() => { el.style.outline = ''; }, 1200);
+        el.title = 'Saved ' + val + ' \u2014 the projection sorts the waiting list by this date';
+        setTimeout(() => { el.style.outline = ''; }, 1500);
     } catch (e) {
         el.style.outline = '2px solid var(--sp-bad-fg, #dc2626)';
-        setTimeout(() => { el.style.outline = ''; }, 2000);
+        setTimeout(() => { el.style.outline = ''; }, 2500);
         alert('Failed to save requested start date: ' + (e && e.message ? e.message : e));
-    } finally {
-        el.disabled = false;
     }
 }
 
