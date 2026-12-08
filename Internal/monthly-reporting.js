@@ -1,7 +1,8 @@
 /* Food Program → Monthly Reporting.
 
    Replaces the two FY workbooks, keeping each sheet's own layout:
-     Monthly Food Check  months down, years across (every year on one sheet), total row
+     Monthly Food Check  the picked fiscal year: months down; Meal Reimbursement and Cash
+                         in Lieu of Commodities across; total row
      Food Costs          purchase log: Year, Month, Date, Amount Paid, Vendor, Gallons of
                          Milk, Food Cost, Non-Food Costs (plus a monthly totals table)
      Overhead Costs      Monroe / WM / Mortgage / Overhead Costs, Oct..Sep, total column
@@ -97,7 +98,8 @@
     const anyDirty = () => Object.values(MR.docs).some(d => d && d.dirty);
 
     function blank(book) {
-        if (book === 'revenue') return { years: [String(MR.fy)], cells: {}, highlights: {}, note: '' };
+        // cells = CACFP Meal Reimbursement, cil = CACFP Cash in Lieu of Commodities; both [fy][month].
+        if (book === 'revenue') return { years: [String(MR.fy)], cells: {}, cil: {}, highlights: {}, note: '' };
         if (book === 'foodcosts') return { rows: [] };
         if (book === 'overhead') return { rows: DEFAULT_OVERHEAD.map(l => ({ label: l, cells: {} })), allocPct: OH_ALLOC_PCT };
         return {
@@ -174,14 +176,18 @@
     function shell() {
         const tabs = SECTIONS.map(s => '<button type="button" class="mr-tab' + (s.key === MR.section ? ' on' : '')
             + '" data-sec="' + s.key + '" aria-pressed="' + (s.key === MR.section) + '">' + esc(s.label) + '</button>').join('');
-        return '<div class="mr-bar"><div class="mr-tabs" role="group" aria-label="Monthly Reporting sheets">' + tabs + '</div>'
-            + '<label class="mr-fy" id="mrFyWrap">Fiscal year <select id="mrFy">' + fyOptions() + '</select></label></div>'
+        return '<div class="mr-bar"><div class="mr-tabs" role="group" aria-label="Monthly Reporting sheets">' + tabs + '</div></div>'
             + '<div id="mrBody"></div>';
     }
+    // One fiscal-year picker for every sheet, beside the "Monthly Reporting" title.
+    const fyPicker = () => '<label class="mr-fy" id="mrFyWrap">Fiscal year <select id="mrFy">' + fyOptions() + '</select></label>';
 
     async function open() {
         const body = document.getElementById('fpBody');
         body.innerHTML = shell();
+        const head = document.getElementById('fpHeadTools');
+        if (head) head.innerHTML = fyPicker();
+        else body.querySelector('.mr-bar').insertAdjacentHTML('beforeend', fyPicker());
         body.querySelectorAll('.mr-tab').forEach(b => b.addEventListener('click', () => {
             if (b.dataset.sec === MR.section) return;
             if (doc(MR.section) && doc(MR.section).dirty && !confirm('You have unsaved changes on this sheet. Leave without saving?')) return;
@@ -192,7 +198,8 @@
         }));
         document.getElementById('mrFy').addEventListener('change', e => {
             if (anyDirty() && !confirm('You have unsaved changes. Switch fiscal year without saving?')) { e.target.value = MR.fy; return; }
-            Object.values(MR.docs).forEach(d => { if (d) d.dirty = false; });
+            // Discarded means discarded: drop the edited copy so it is read again from the server.
+            Object.keys(MR.docs).forEach(k => { if (MR.docs[k] && MR.docs[k].dirty) delete MR.docs[k]; });
             MR.fy = parseInt(e.target.value, 10);
             rememberFy(MR.fy);
             renderSection();
@@ -204,8 +211,6 @@
     async function renderSection(force) {
         const box = document.getElementById('mrBody');
         if (!box) return;
-        // The food check sheet shows every year at once, so the year picker does not apply.
-        document.getElementById('mrFyWrap').style.visibility = MR.section === 'revenue' ? 'hidden' : 'visible';
         box.innerHTML = '<div class="fp-loading">Loading…</div>';
         try {
             if (MR.section === 'summary') return renderSummary(box, force);
@@ -319,28 +324,37 @@
         + '" value="' + esc(value) + '"' + (extra || '') + ' class="' + (cellValue(value).ok ? '' : 'mr-bad') + '">';
     const textInput = (path, value, label) => '<input type="text" class="mr-text" data-path="' + esc(path) + '" value="' + esc(value) + '" aria-label="' + esc(label) + '">';
 
-    // ── Monthly Food Check: months down, years across, total row ──
+    /* ── Monthly Food Check: the fiscal year picked above, months down, the two revenue
+       sources of the CACFP Annual Financial Report across, total row. Every year is still
+       kept in the one saved document (cells / cil keyed by fiscal year), so earlier years
+       are one pick away and nothing already entered moves. */
+    const REV_COLS = [
+        ['cells', 'CACFP Meal Reimbursement', ''],
+        ['cil', 'CACFP Cash in Lieu of Commodities', 'cil|'],
+    ];
     const revenue = {
         html(d) {
-            const yrs = d.years;
-            let h = '<div class="mr-sheet-head"><h3>Monthly Food Check</h3><div class="mr-tools">'
-                + '<button type="button" class="fp-btn" data-act="addYear">+ Add year</button>'
+            const y = String(MR.fy);
+            d.years = d.years || [];
+            if (!d.years.includes(y)) d.years.push(y);   // so the year is listed once anything is saved
+            d.highlights = d.highlights || {};
+            let h = '<div class="mr-sheet-head"><h3>Monthly Food Check, ' + fyLabel(MR.fy) + '</h3><div class="mr-tools">'
                 + '<button type="button" class="fp-btn' + (MR.highlight ? ' fp-btn-primary' : '') + '" data-act="hlMode" aria-pressed="' + MR.highlight + '">'
                 + (MR.highlight ? 'Highlighting: click cells (done)' : 'Highlight cells') + '</button></div></div>'
-                + '<p class="mr-hint">Each column is a fiscal year, October to September. '
-                + 'Enter the check as one amount or as a sum, e.g. <code>332+4225</code>.</p>'
+                + '<p class="mr-hint">October ' + MR.fy + ' to September ' + (MR.fy + 1) + '. Pick another year with Fiscal year above. '
+                + 'Enter each check as one amount or as a sum, e.g. <code>332+4225</code>.</p>'
                 // Sized to its content (not the page width), so each box sits beside its month.
                 + '<div class="fp-table-wrap mr-rev-wrap"><table class="fp-table mr-grid mr-rev"><colgroup><col class="mr-c-rmonth">'
-                + yrs.map(() => '<col class="mr-c-ryear">').join('') + '</colgroup><thead><tr><th scope="col"><span class="mr-sr">Month</span></th>'
-                + yrs.map(y => '<th scope="col" class="center">' + esc(fyShort(y)) + '</th>').join('') + '</tr></thead><tbody>';
+                + REV_COLS.map(() => '<col class="mr-c-ryear">').join('') + '</colgroup><thead><tr><th scope="col"><span class="mr-sr">Month</span></th>'
+                + REV_COLS.map(c => '<th scope="col" class="center">' + esc(c[1]) + '</th>').join('') + '</tr></thead><tbody>';
             FY_MONTHS.forEach(m => {
-                h += '<tr><th scope="row">' + REV_LABEL[m] + '</th>' + yrs.map(y => {
-                    const k = y + '|' + m;
-                    return '<td>' + numInput('cells.' + y + '.' + m, ((d.cells[y] || {})[m]) || '',
-                        ' data-hl="' + k + '" aria-label="' + REV_LABEL[m] + ', ' + esc(fyShort(y)) + '"' + (d.highlights[k] ? ' data-on="1"' : '')) + '</td>';
+                h += '<tr><th scope="row">' + REV_LABEL[m] + '</th>' + REV_COLS.map(c => {
+                    const k = c[2] + y + '|' + m;
+                    return '<td>' + numInput(c[0] + '.' + y + '.' + m, (((d[c[0]] || {})[y] || {})[m]) || '',
+                        ' data-hl="' + k + '" aria-label="' + esc(c[1]) + ', ' + REV_LABEL[m] + ' ' + calYear(MR.fy, m) + '"' + (d.highlights[k] ? ' data-on="1"' : '')) + '</td>';
                 }).join('') + '</tr>';
             });
-            h += '<tr class="mr-total"><th scope="row">Total</th>' + yrs.map(y => '<td class="right" data-total="y' + esc(y) + '"></td>').join('') + '</tr>';
+            h += '<tr class="mr-total"><th scope="row">Total</th>' + REV_COLS.map(c => '<td class="right" data-total="t' + c[0] + '"></td>').join('') + '</tr>';
             h += '</tbody></table></div>'
                 + '<div class="mr-note"><span class="mr-swatch" aria-hidden="true"></span>'
                 + '<label class="mr-sr" for="mrRevNote">Note for highlighted cells</label>'
@@ -348,17 +362,12 @@
             return h.replace(/(<input[^>]*data-on="1"[^>]*class=")/g, '$1mr-hl ');
         },
         totals(d) {
-            const t = {};
-            d.years.forEach(y => { t['y' + y] = fmt(FY_MONTHS.reduce((s, m) => s + num((d.cells[y] || {})[m]), 0)); });
+            const t = {}, y = String(MR.fy);
+            REV_COLS.forEach(c => { t['t' + c[0]] = fmt(FY_MONTHS.reduce((s, m) => s + num(((d[c[0]] || {})[y] || {})[m]), 0)); });
             return t;
         },
         action(d, act) {
-            if (act === 'addYear') {
-                const last = d.years.length ? Math.max.apply(null, d.years.map(Number)) : MR.fy - 1;
-                d.years.push(String(last + 1));
-            } else if (act === 'hlMode') {
-                MR.highlight = !MR.highlight;
-            }
+            if (act === 'hlMode') MR.highlight = !MR.highlight;
         },
     };
 
@@ -669,9 +678,9 @@
         const rev = got.revenue, fc = got.foodcosts, oh = got.overhead, pe = got.personnel;
         const fcMonth = (m, k) => fc ? fc.rows.filter(r => inFy(r, fy) && parseInt(r.month, 10) === m).reduce((s, r) => s + num(r[k]), 0) : NaN;
         const peMonth = (g, m) => pe ? pe[g].reduce((s, p) => s + num((p.cells || {})[m]), 0) : NaN;
-        const revMonth = m => rev ? num(((rev.cells || {})[y] || {})[m]) : NaN;
+        const revMonth = (k, m) => rev ? num(((rev[k] || {})[y] || {})[m]) : NaN;
         const cols = [
-            ['Food Check', m => revMonth(m)],
+            ['Meal Reimbursement', m => revMonth('cells', m)], ['Cash in Lieu', m => revMonth('cil', m)],
             ['Amount Paid', m => fcMonth(m, 'amountPaid')], ['Food Cost', m => fcMonth(m, 'foodCost')],
             ['Non-Food', m => fcMonth(m, 'nonFood')], ['Non-Allowable', m => fcMonth(m, 'nonAllowable')], ['Milk (gal)', m => fcMonth(m, 'milk')],
             ['Overhead share', m => (oh ? ohMonthAlloc(oh, m) : NaN)],

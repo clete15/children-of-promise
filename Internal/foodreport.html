@@ -46,6 +46,8 @@
         .fp-header { padding:17px 20px 15px;border-bottom:1px solid var(--sp-border); }
         .fp-eyebrow { margin:0 0 3px;font-size:0.68rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:var(--sp-accent); }
         .fp-header h1 { margin:0;font-size:1.12rem;font-weight:800;color:var(--sp-text); }
+        .fp-title-row { display:flex;align-items:center;gap:16px;flex-wrap:wrap; }
+        .fp-head-tools:empty { display:none; }
         .fp-body { padding:20px;min-height:360px; }
         .fp-loading,.fp-empty,.fp-error { padding:18px;border:1px solid var(--sp-border);border-radius:9px;background:var(--sp-surface-2);color:var(--sp-muted);font-size:0.86rem; }
         .fp-error { color:var(--sp-bad-fg);background:var(--sp-bad-bg);border-color:var(--sp-bad-br); }
@@ -148,7 +150,8 @@
         .fp-table-wrap.mr-rev-wrap { display:inline-block;max-width:100%;vertical-align:top; }
         .fp-table.mr-rev { width:auto;min-width:0;table-layout:auto; }
         .mr-c-rmonth { width:70px; }
-        .mr-c-ryear { width:140px; }
+        .mr-c-ryear { width:170px; }
+        .fp-table.mr-rev thead th { white-space:normal;line-height:1.25;vertical-align:bottom; }
         .mr-note { max-width:520px; }
         .mr-addrow td { padding:4px 8px;background:var(--sp-surface); }
         .mr-grid { table-layout:fixed; }
@@ -274,7 +277,10 @@
         <main class="fp-card">
             <div class="fp-header">
                 <p class="fp-eyebrow">Food Program</p>
-                <h1 id="fpTitle">Overview</h1>
+                <div class="fp-title-row">
+                    <h1 id="fpTitle">Overview</h1>
+                    <div id="fpHeadTools" class="fp-head-tools"></div>
+                </div>
             </div>
             <div class="fp-body" id="fpBody">
                 <div class="fp-loading">Loading food program data&hellip;</div>
@@ -336,6 +342,9 @@ function showPanel(panel) {
     if (currentPanel === 'monthly' && panel !== 'monthly' && window.MonthlyReporting
         && MonthlyReporting.anyDirty() && !confirm('You have unsaved Monthly Reporting changes. Leave without saving?')) return;
     currentPanel = panel;
+    // Header controls belong to one panel (Monthly Reporting puts its fiscal-year picker here).
+    const headTools = document.getElementById('fpHeadTools');
+    if (headTools) headTools.innerHTML = '';
     // Monthly Reporting's twelve-month sheets get the full screen width; other tabs keep theirs.
     const layout = document.querySelector('.fp-layout');
     if (layout) layout.classList.toggle('fp-layout-wide', panel === 'monthly');
