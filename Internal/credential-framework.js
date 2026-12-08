@@ -287,7 +287,24 @@ function competenciesFor(level) {
    the ITC ones, so the two must not be conflated — "CDA" alone is not enough to act on. */
 var IT_CDA_COMPETENCIES = ['HSW1', 'HSW2', 'IRE1', 'IRE2', 'IRE3', 'FCR3', 'PPD2'];
 
+/* A CDA counts only when it is LISTED as a credential (Credentials held / Gateways) —
+   never on the strength of the Notes alone.
+
+   This used to search Notes too, so a sentence like "Holds an Infant/Toddler CDA" in a
+   person's notes awarded competencies (PPD1, FCR1 on the ECE ladder; seven on the ITC)
+   while her credentials list showed no CDA at all. That is exactly what happened on
+   Molly Ellis's page: "PPD1 (by your Infant/Toddler CDA)" with no CDA anywhere a person
+   would look. Notes are free text written when a record is set up, and an award has to
+   rest on the credential itself.
+
+   Notes are still read for the SETTING, because the card stores a bare "CDA" token
+   (its checkbox matches /^CDA$/) and records infant/toddler vs preschool in the notes.
+   So: no CDA in the credential fields -> no CDA, whatever the notes say. */
+function cdaListed(s) {
+    return /\bCDA\b/i.test([s.EceCredentials, s.Gateways].filter(Boolean).join(' '));
+}
 function hasInfantToddlerCda(s) {
+    if (!cdaListed(s)) return false;
     var src = [s.EceCredentials, s.Gateways, s.Notes].filter(Boolean).join(' ');
     // Must say infant/toddler near the CDA; a bare "CDA" is ambiguous by design.
     return /(infant[\s/-]*toddler|\bIT\b)[^.;]{0,40}\bCDA\b/i.test(src)
@@ -367,6 +384,7 @@ function eceCompetenciesFor(level) {
 }
 
 function hasPreschoolCda(s) {
+    if (!cdaListed(s)) return false;   // same rule as hasInfantToddlerCda: listed, not noted
     var src = [s.EceCredentials, s.Gateways, s.Notes].filter(Boolean).join(' ');
     if (/(pre.?school|pre.?k)[^.;]{0,40}\bCDA\b/i.test(src)) return true;
     return /\bCDA\b[^.;]{0,40}(pre.?school|pre.?k)/i.test(src);
