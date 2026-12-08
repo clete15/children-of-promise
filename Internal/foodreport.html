@@ -40,6 +40,8 @@
         .fp-nav-link:hover { background:var(--sp-surface-2);text-decoration:underline; }
         .fp-sidebar button:focus-visible,.fp-nav-link:focus-visible,.fp-theme:focus-visible,.fp-back:focus-visible,.fp-btn:focus-visible,.fp-filter:focus-visible,.fp-month-btn:focus-visible { outline:2px solid var(--sp-accent);outline-offset:2px; }
         .fp-sidebar .nav-label,.fp-sidebar .nav-sub { font:inherit;color:inherit; }
+        /* Long tab names sit on two centred lines so the tab row still fits. */
+        .fp-sidebar .nav-2l { display:block;line-height:1.15;text-align:center; }
         .fp-card { background:var(--sp-surface);border:1.5px solid var(--sp-border);border-radius:10px;overflow:hidden; }
         .fp-header { padding:17px 20px 15px;border-bottom:1px solid var(--sp-border); }
         .fp-eyebrow { margin:0 0 3px;font-size:0.68rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:var(--sp-accent); }
@@ -245,13 +247,13 @@
                 <span class="nav-sub">Full Roster</span>
             </button>
             <button role="tab" aria-selected="false" id="navCount" onclick="showPanel('countPicker')">
-                <span class="nav-sub">Meal Participation and Attendance Sheets</span>
+                <span class="nav-sub nav-2l">Meal Participation and<br>Attendance Sheets</span>
             </button>
             <button role="tab" aria-selected="false" id="navMenus" onclick="showPanel('menus')">
                 <span class="nav-sub">Weekly Menus</span>
             </button>
             <button role="tab" aria-selected="false" id="navRecap" onclick="showPanel('recapPicker')">
-                <span class="nav-sub">Total Meal Recap</span>
+                <span class="nav-sub nav-2l">Monthly Meal<br>Recap Sheets</span>
             </button>
             <!-- Filed CACFP annual-training sessions (signed PDFs). A real tab panel. -->
             <button role="tab" aria-selected="false" id="navTrainings" onclick="showPanel('trainings')">
@@ -386,7 +388,7 @@ function showPanel(panel) {
     } else if (panel === 'recapPicker') {
         document.getElementById('navRecap').classList.add('active');
         document.getElementById('navRecap').setAttribute('aria-selected', 'true');
-        document.getElementById('fpTitle').textContent = 'Total Meal Recap';
+        document.getElementById('fpTitle').textContent = 'Monthly Meal Recap Sheets';
         const now = new Date();
         const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
         const months = [];
@@ -397,7 +399,7 @@ function showPanel(panel) {
         const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
         document.getElementById('fpBody').innerHTML = `
             <div class="fp-picker">
-                <p class="fp-picker-intro">Select a month to generate Total Meal Recap sheets for Breakfast, Lunch, and PM Snack with classroom rows.</p>
+                <p class="fp-picker-intro">Select a month to generate the Total Meal Recap (Form 67-22) sheets for Breakfast, Lunch, and PM Snack with classroom rows.</p>
                 <div class="fp-month-grid">
                     ${months.map(d => {
                         const key = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
