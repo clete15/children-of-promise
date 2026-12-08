@@ -532,6 +532,21 @@
     }
     .sp-area.thin .sp-area-tag { color: var(--sp-warn-fg); background: var(--sp-warn-br); }
     .sp-area.ok .sp-area-tag { color: var(--sp-good-fg); background: var(--sp-good-bg); }
+    /* "What this level still needs": one row per content area, every competency a chip. */
+    .sp-comp-explain { margin-top: 14px; font-size: 0.86rem; line-height: 1.55; color: var(--sp-text-2); }
+    .sp-comp-explain b { color: var(--sp-text); }
+    .sp-comp-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.86rem; }
+    .sp-comp-table th { text-align: left; font-size: 0.7rem; font-weight: 800; text-transform: uppercase;
+        letter-spacing: 0.04em; color: var(--sp-muted); padding: 4px 8px; border-bottom: 1px solid var(--sp-border); }
+    .sp-comp-table td { padding: 7px 8px; border-bottom: 1px solid var(--sp-border); vertical-align: top; }
+    .sp-comp-area { font-weight: 700; color: var(--sp-text); }
+    .sp-comp-area small { display: block; font-weight: 600; color: var(--sp-muted); font-size: 0.76rem; }
+    .sp-chip { display: inline-block; margin: 0 5px 4px 0; padding: 2px 8px; border-radius: 999px;
+        font-size: 0.76rem; font-weight: 700; white-space: nowrap; border: 1px solid; }
+    .sp-chip.met { color: var(--sp-good-fg); background: var(--sp-good-bg); border-color: var(--sp-good-br); }
+    .sp-chip.todo { color: var(--sp-text); background: transparent; border-color: var(--sp-border-in); border-style: dashed; }
+    .sp-chip small { font-weight: 600; opacity: 0.85; }
+    .sp-comp-total { margin-top: 8px; font-size: 0.88rem; font-weight: 700; color: var(--sp-text); }
     /* The two coverage lines sit under the header. */
     .sp-area-cov { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 3px 18px; font-size: 0.87rem; }
     .sp-cv.yes { color: var(--sp-good-fg); font-weight: 600; }
@@ -2047,7 +2062,14 @@ function ladderColumn(title, heldLevel, heldWord, model, kind, staff) {
                 + '<div class="sp-area-top">'
                 + '<span class="sp-area-code">' + esc(a.code) + '</span>'
                 + '<span class="sp-area-name">' + esc(a.name) + '</span>'
-                + '<span class="sp-area-tag">' + (a.thin ? 'aim here' : 'covered') + '</span>'
+                /* "has evidence", not "covered". This card counts hours and courses in the
+                   AREA; it cannot say which numbered competencies those meet — only
+                   Gateways decides that. "Covered" read as "done" right above a list still
+                   asking for HGD2 and HGD3 in the same area. */
+                + '<span class="sp-area-tag" title="' + (a.thin
+                    ? 'No college course and little or no training in this area yet \u2014 the next training or course should go here.'
+                    : 'You have training hours or a college course in this area. That is evidence toward its competencies; Gateways decides which ones it meets.')
+                + '">' + (a.thin ? 'aim here' : 'has evidence') + '</span>'
                 + '</div>'
                 + '<div class="sp-area-cov">' + college + training + '</div>'
                 + '</div>';
@@ -2137,38 +2159,60 @@ function eceStillNeededHtml(model, kind, heldLevel, staff) {
     if (kind !== 'ece' || !F || !F.eceRemainingCompetencies || !model.level || model.level > 4) return '';
     const r = F.eceRemainingCompetencies(model.level, Number(heldLevel) || 0, staff);
     const cap = F.TRAINING_ALLOWANCE ? F.TRAINING_ALLOWANCE.ece.low : 6;
-    const byArea = {};
-    r.remaining.forEach(c => { const a = F.areaOf(c); (byArea[a] = byArea[a] || []).push(c); });
     const areaInfo = {};
     (model.areas || []).forEach(a => { areaInfo[a.code] = a; });
 
-    let h = '<div class="sp-need-sub" style="margin-top:14px;"><b>What ECE ' + esc(model.levelWord)
-        + ' still needs from you</b> \u2014 ' + r.remaining.length + ' of the ' + r.required.length + ' competencies.</div>';
-    if (r.met.length) {
-        const groups = {};
-        r.met.forEach(m => { (groups[m.by] = groups[m.by] || []).push(m.code); });
-        h += '<div class="sp-need-sub">Already met: ' + Object.keys(groups).map(k =>
-            esc(groups[k].join(', ')) + ' (by your ' + esc(k) + ')').join('; ') + '.</div>';
-    }
-    if (!r.remaining.length) return h;
-    h += '<ul style="margin:6px 0 0 18px;padding:0;font-size:0.88rem;line-height:1.6;">'
-        + Object.keys(byArea).map(code => {
+    /* Rebuilt Dec 2026 because the old version was not readable: "6 of the 12
+       competencies" never said which twelve, "HGD2, HGD3" was unexplained shorthand, and
+       the area cards above said COVERED over areas this list still asked for. Now it
+       explains the two terms once, then shows every one of the level's competencies as a
+       chip in its own content-area row — met (and by what) or still to show — so the
+       count can be checked by eye against the row it came from. */
+    const metBy = {};
+    r.met.forEach(m => { metBy[m.code] = m.by; });
+    const areaOrder = [];
+    r.required.forEach(c => { const a = F.areaOf(c); if (areaOrder.indexOf(a) === -1) areaOrder.push(a); });
+
+    let h = '<div class="sp-comp-explain">'
+        + '<b>What ECE ' + esc(model.levelWord) + ' asks for.</b> Gateways groups everything into the '
+        + '<b>' + areaOrder.length + ' content areas</b> above. Each area is split into numbered '
+        + '<b>competencies</b> \u2014 specific skills, numbered in order: <b>HGD2</b> means <i>Human Growth '
+        + 'and Development, skill 2</i>. ECE ' + esc(model.levelWord) + ' asks for <b>' + r.required.length
+        + ' competencies</b> in total, spread across those areas as shown below.'
+        + '</div>'
+        + '<table class="sp-comp-table"><thead><tr><th style="width:38%;">Content area</th>'
+        + '<th>Competencies this level needs</th></tr></thead><tbody>'
+        + areaOrder.map(code => {
             const a = areaInfo[code] || {};
             const name = (F.COMPETENCY_AREAS[code] && F.COMPETENCY_AREAS[code].area) || code;
+            const codes = r.required.filter(c => F.areaOf(c) === code);
             const have = [];
             if (a.hours) have.push(a.hours + ' training hrs on file');
             if (a.collegeCourses && a.collegeCourses.length) have.push('college: ' + a.collegeCourses.join(', '));
-            return '<li><b>' + esc(byArea[code].join(', ')) + '</b> \u2014 ' + esc(name)
-                + (have.length ? ' <span style="color:var(--sp-muted);">(' + esc(have.join('; ')) + ')</span>' : '')
-                + '</li>';
-        }).join('') + '</ul>';
-    h += '<div class="sp-need-sub" style="margin-top:6px;">Gateways accepts up to <b>' + cap + '</b> competencies in total '
-        + 'from credential-approved training at Levels 2\u20134; the rest come from college coursework or a CDA.'
+            const chips = codes.map(c => metBy[c]
+                ? '<span class="sp-chip met" title="Already met by your ' + esc(metBy[c]) + '">\u2713 ' + esc(c)
+                  + ' <small>' + esc(metBy[c]) + '</small></span>'
+                : '<span class="sp-chip todo" title="Still to show \u2014 Gateways decides which training or course meets it">'
+                  + esc(c) + ' <small>to show</small></span>').join('');
+            return '<tr><td class="sp-comp-area">' + esc(name) + ' <small>' + esc(code) + ' \u00b7 '
+                + codes.length + ' competenc' + (codes.length === 1 ? 'y' : 'ies')
+                + (have.length ? ' \u00b7 ' + esc(have.join('; ')) : ' \u00b7 nothing on file yet') + '</small></td>'
+                + '<td>' + chips + '</td></tr>';
+        }).join('')
+        + '</tbody></table>'
+        + '<div class="sp-comp-total">' + (r.required.length - r.remaining.length) + ' of ' + r.required.length
+        + ' met \u00b7 ' + r.remaining.length + ' still to show</div>';
+    if (!r.remaining.length) return h;
+    h += '<div class="sp-need-sub" style="margin-top:8px;"><b>How the rest get met.</b> Training hours in an area '
+        + 'count as <i>evidence</i> toward its competencies, but Gateways is the one that decides which numbered '
+        + 'competency a training or course meets \u2014 so an area can have hours on file and still have competencies '
+        + 'to show. Up to <b>' + cap + '</b> of the ' + r.required.length + ' may come from credential-approved '
+        + 'training; the rest need college coursework or a CDA.'
         + (r.remaining.length > cap
             ? ' With ' + r.remaining.length + ' still to show, training alone cannot finish this level: at least '
               + (r.remaining.length - cap) + ' must come from college coursework or a CDA.'
             : '')
-        + ' Gateways decides which training or course meets which competency.</div>'
+        + '</div>'
         + '<div class="sp-need-sub">To find the trainings, search the <a href="https://www.ilgateways.com" target="_blank" rel="noopener">Gateways '
         + 'training calendar</a> or <a href="https://courses.inccrra.org" target="_blank" rel="noopener">i-Learning</a> for '
         + 'credential-approved trainings in these areas. The surest list comes from Gateways: once you apply, the credential '
