@@ -245,7 +245,7 @@
                 <span class="nav-sub">Full Roster</span>
             </button>
             <button role="tab" aria-selected="false" id="navCount" onclick="showPanel('countPicker')">
-                <span class="nav-sub">Monthly Count Sheets</span>
+                <span class="nav-sub">Meal Participation and Attendance Sheets</span>
             </button>
             <button role="tab" aria-selected="false" id="navMenus" onclick="showPanel('menus')">
                 <span class="nav-sub">Weekly Menus</span>
@@ -359,7 +359,7 @@ function showPanel(panel) {
     } else if (panel === 'countPicker') {
         document.getElementById('navCount').classList.add('active');
         document.getElementById('navCount').setAttribute('aria-selected', 'true');
-        document.getElementById('fpTitle').textContent = 'Monthly Count Sheets';
+        document.getElementById('fpTitle').textContent = 'Meal Participation and Attendance Sheets';
         const now = new Date();
         const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
         const months = [];
