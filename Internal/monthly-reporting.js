@@ -728,6 +728,13 @@
         const cap = round2((sh.reimb + sh.cil) * AFR_CAP_PCT / 100);
         return { sh, revenue, admin, expend, profit: revenue - expend, cap, over: Math.max(0, round2(admin - cap)) };
     }
+    // Line c. When admin costs are within the cap there is no excess, so no CACFP funds paid for one:
+    // "Yes" is ticked for you. Over the cap it is a real question, so only a saved answer is shown.
+    // A saved answer always wins. Unreadable sheets tick nothing.
+    function afrEnsureAnswer(d, c) {
+        if (d.capEnsure === 'Yes' || d.capEnsure === 'No') return d.capEnsure;
+        return isFinite(c.over) && !(c.over > 0) ? 'Yes' : '';
+    }
     const afr = {
         html(d) {
             d.fields = d.fields || {}; d.text = d.text || {};
@@ -761,8 +768,10 @@
                 + AFR_OTHER.map(l => line(l[0], l[1], l[2])).join('')
                 + fixed('Total Expenditures', 'expend') + '</fieldset>';
             h += '<fieldset class="afr-sec"><legend>Revenue Over/Under Expenditures</legend>' + fixed('Current Year Profit/(Loss)', 'profit') + '</fieldset>';
-            const yn = (name, path, cur, disabled) => ['No', 'Yes'].map(o => '<label class="afr-yn"><input type="radio" name="' + name + '" value="' + o + '"'
-                + (path ? ' data-path="' + path + '"' : '') + (cur === o ? ' checked' : '') + (disabled ? ' disabled' : '') + '> ' + o + '</label>').join('');
+            // locked = worked out from the figures. Not `disabled`: a disabled radio greys out, so the
+            // ticked answer could not be seen. A locked one looks normal but cannot be clicked.
+            const yn = (name, path, cur, locked) => ['No', 'Yes'].map(o => '<label class="afr-yn' + (locked ? ' afr-locked' : '') + '"><input type="radio" name="' + name + '" value="' + o + '"'
+                + (path ? ' data-path="' + path + '"' : '') + (cur === o ? ' checked' : '') + (locked ? ' tabindex="-1" aria-readonly="true"' : '') + '> ' + o + '</label>').join('');
             const c = afrCalc(d);
             h += '<fieldset class="afr-sec"><legend>15% Administrative Cap</legend>'
                 + fixed('Your organization\u2019s 15% Cap', 'cap', AFR_CAP_PCT + '% of Meal Reimbursement + Cash in Lieu')
@@ -771,7 +780,7 @@
                 + fixed('a. Your organization\u2019s Total Administrative Costs exceed the 15% Administrative Cap by', 'over')
                 + '<div class="afr-line"><span>b. Your organization could not use CACFP funds to pay for the excess amount.</span></div>'
                 + '<div class="afr-line"><span>c. Can you ensure this agency that CACFP funds were not used to pay for the excess amount.</span>'
-                + '<div class="afr-in">' + yn('afrEnsure', 'capEnsure', d.capEnsure) + '</div></div></fieldset>';
+                + '<div class="afr-in" id="afrEnsure">' + yn('afrEnsure', 'capEnsure', afrEnsureAnswer(d, c)) + '</div></div></fieldset>';
             return h;
         },
         totals(d) {
@@ -780,7 +789,11 @@
                 profit: isFinite(c.profit) && c.profit < 0 ? '(' + money(-c.profit) + ')' : money(c.profit), cap: show(c.cap), over: show(c.over) };
             // "Met the requirement" follows the figures, as WINS works it out.
             // (Neither box is ticked when a sheet could not be read: no answer beats a wrong one.)
-            t.__scale = box => box.querySelectorAll('#afrMet input').forEach(i => { i.checked = isFinite(c.over) && (i.value === 'Yes') === !(c.over > 0); });
+            t.__scale = box => {
+                box.querySelectorAll('#afrMet input').forEach(i => { i.checked = isFinite(c.over) && (i.value === 'Yes') === !(c.over > 0); });
+                const ens = afrEnsureAnswer(d, c);
+                box.querySelectorAll('#afrEnsure input').forEach(i => { i.checked = i.value === ens; });
+            };
             return t;
         },
         viewOnly: { afrPrint: true },
