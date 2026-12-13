@@ -476,17 +476,6 @@
                       background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:1px 8px;white-space:nowrap; }
         .picc-ev-up:hover { background:#dbeafe; }
         .picc-ev-up input { display:none; }
-        /* Remove a line that lists a document we do not have and never will. The line
-           goes off the card; nothing in the library is touched. Red and small, matching
-           the file-level Remove, so it reads as the same kind of action. */
-        .picc-ev-rm { flex-shrink:0;cursor:pointer;font:inherit;font-size:0.72rem;font-weight:700;line-height:1;
-                      color:#b91c1c;background:#fff;border:1px solid #fecaca;border-radius:5px;padding:2px 7px; }
-        .picc-ev-rm:hover { background:#fef2f2; }
-        /* Removed lines are never silently gone: the card says how many and offers them back. */
-        .picc-ev-gone { margin:7px 0 0 22px;font-size:0.68rem;color:#92400e;line-height:1.5; }
-        .picc-ev-gone button { font:inherit;font-size:0.66rem;font-weight:700;color:#92400e;background:#fffbeb;
-                               border:1px solid #fde68a;border-radius:5px;padding:1px 7px;cursor:pointer;margin-left:7px; }
-        .picc-ev-gone button:hover { background:#fef3c7; }
         /* Upload feedback on the row you clicked, not at the foot of the card. */
         .picc-ev-msg { flex-basis:100%;padding-left:22px;font-size:0.68rem;font-weight:600;color:#6b7280; }
         .picc-ev-msg:empty { display:none; }
@@ -520,18 +509,20 @@
         .picc-doc-stale { flex-shrink:0;font-size:0.62rem;font-weight:700;color:#92400e;background:#fef3c7;padding:1px 6px;border-radius:8px; }
         .picc-doc-out { flex-shrink:0;font-size:0.62rem;font-weight:700;color:#b91c1c;background:#fef2f2;padding:1px 6px;border-radius:8px; }
         .picc-docs-note { padding:7px 11px;font-size:0.7rem;color:#64748b;line-height:1.5; }
-        /* Remove = move to the _Archive folder (never a delete). Shown as "x": it sits with
-           Update and Rename on the file's own row, where the word was the widest thing on a
-           line already crowded by the filename. The tooltip still says what it does. */
+        /* Remove = move to the _Archive folder (never a delete). Shown as "x" at the FRONT
+           of the file's row: the filename is the only variable-width thing on the row, so
+           a control after it lands somewhere different on every line, while one in front
+           of it lines up down the list. The tooltip still says what it does. */
         .picc-doc-rm { flex-shrink:0;margin-right:9px;padding:2px 9px;font:inherit;font-size:0.8rem;font-weight:700;
                        line-height:1.1;color:#b91c1c;background:#fff;border:1px solid #fecaca;border-radius:5px;cursor:pointer; }
         .picc-doc-rm:hover { background:#fef2f2; }
         .picc-doc-rm:disabled { color:#94a3b8;border-color:#e2e8f0;cursor:default;background:#fff; }
-        /* "+" = add another file to this evidence line. It used to be an "Add another"
+        /* "+ File" = add another file to this evidence line. It used to be an "Add another"
            button away on the label row; it belongs with the other things you do to this
-           line's files, so it rides at the head of the last file's row. */
-        .picc-doc-add { flex-shrink:0;margin-right:6px;padding:2px 9px;font:inherit;font-size:0.8rem;font-weight:700;
-                        line-height:1.1;color:#1d4ed8;background:#fff;border:1px solid #bfdbfe;border-radius:5px;cursor:pointer; }
+           line's files, so it rides on the last file's row. Sized to match Update and
+           Rename beside it, since it is a word rather than a glyph. */
+        .picc-doc-add { flex-shrink:0;margin-right:6px;padding:2px 8px;font:inherit;font-size:0.64rem;font-weight:700;
+                        color:#1d4ed8;background:#fff;border:1px solid #bfdbfe;border-radius:5px;cursor:pointer;white-space:nowrap; }
         .picc-doc-add:hover { background:#eff6ff; }
         .picc-doc-add input { display:none; }
         .picc-doc-upd { flex-shrink:0;margin-right:6px;padding:2px 8px;font:inherit;font-size:0.64rem;font-weight:700;
@@ -5452,8 +5443,7 @@ function evidenceTypeCode(label) {
         .replace(/^-+|-+$/g, '')
         .split('-').slice(0, 4).join('-') || 'evidence';
 }
-/* Every evidence line the item declares, removed ones included. */
-function evidenceTypesAll(item) {
+function evidenceTypesFor(item) {
     if (Array.isArray(item.evidenceTypes) && item.evidenceTypes.length) {
         return item.evidenceTypes.map(function (t) {
             var label = typeof t === 'string' ? t : t.label;
@@ -5467,83 +5457,6 @@ function evidenceTypesAll(item) {
     return String(item.evidence).replace(/\.\s*$/, '')      // trailing period
         .split(/,\s*/).map(function (s) { return s.trim(); }).filter(Boolean)
         .map(function (label) { return { label: label, code: evidenceTypeCode(label) }; });
-}
-
-/* ── Evidence lines the office has removed ───────────────────────────────────
-   Some lines list a document this program does not have and never will — the Early
-   Head Start row on CB2 was the first, and it was dealt with by deleting it from the
-   source, which only the person editing the file can do. The "x" on each line does the
-   same job from the card.
-
-   A removal HIDES the line. It never touches the library: a file already filed under a
-   removed line stays exactly where it is on disk, and simply reappears in "Other files
-   for this item" because no line is claiming its [code] tag any more. The card always
-   says how many lines are removed and offers them back, so this cannot quietly turn an
-   incomplete item into a complete-looking one.
-
-   Stored in this browser, not on the server. There is no compliance field for it, and
-   inventing one that the server might reject would be worse than a preference that
-   travels with the machine. Removing the same line on another machine takes one click. */
-var EV_HIDDEN_KEY = 'cofpEvidenceLinesHidden';
-var evidenceHidden = (function () {
-    try { return JSON.parse(localStorage.getItem(EV_HIDDEN_KEY) || '{}') || {}; }
-    catch (e) { return {}; }
-})();
-function evidenceHiddenKey(num, code) { return String(num || '') + '|' + code; }
-function saveEvidenceHidden() {
-    try { localStorage.setItem(EV_HIDDEN_KEY, JSON.stringify(evidenceHidden)); } catch (e) {}
-}
-
-/* The lines to show on the card. Every caller goes through here — the rows, the
-   "N of M on file" pill, the "File under…" picker and the unfiled-files bucket — so a
-   removed line disappears from all four at once and the pill can never disagree with
-   the rows it is counting. */
-function evidenceTypesFor(item) {
-    return evidenceTypesAll(item).filter(function (t) {
-        return !evidenceHidden[evidenceHiddenKey(item.num, t.code)];
-    });
-}
-function evidenceLinesRemoved(item) {
-    return evidenceTypesAll(item).filter(function (t) {
-        return !!evidenceHidden[evidenceHiddenKey(item.num, t.code)];
-    });
-}
-
-/* Both checklists, so a line can name itself in the confirm box without the label
-   having to survive a trip through an inline onclick attribute. */
-function findChecklistItem(num) {
-    return PICC_ITEMS.concat(PFA_CHECKLIST_ITEMS).filter(function (i) {
-        return i && i.num === num;
-    })[0] || null;
-}
-
-function removeEvidenceLine(num, code) {
-    var item = findChecklistItem(num);
-    var t = item ? evidenceTypesAll(item).filter(function (x) { return x.code === code; })[0] : null;
-    var label = (t && t.label) || code;
-    var msg = 'Remove the "' + label + '" line from ' + num + '?\n\n'
-        + 'The line comes off this card. Nothing in the document library is deleted, moved '
-        + 'or renamed, and the card will offer the line back whenever you want it.';
-    /* Say so plainly when the line already has evidence on it — the file is safe, but it
-       stops being presented as this item's answer, which is a bigger change than hiding
-       an empty row. */
-    if (docIndexState === 'ready' && evidenceTypeOnFile(num, code)) {
-        msg += '\n\nThis line already has a file on it. The file stays in the library, but it '
-             + 'will drop down into "Other files for this item" until the line is back.';
-    }
-    if (!confirm(msg)) return;
-    evidenceHidden[evidenceHiddenKey(num, code)] = label;
-    saveEvidenceHidden();
-    loadCompliance();
-}
-
-function restoreEvidenceLines(num) {
-    var prefix = String(num || '') + '|';
-    Object.keys(evidenceHidden).forEach(function (k) {
-        if (k.indexOf(prefix) === 0) delete evidenceHidden[k];
-    });
-    saveEvidenceHidden();
-    loadCompliance();
 }
 /* The "[code]" tag an uploaded file carries, so a type's own file is recognisable
    among the item's files. Kept bracketed and lowercase to be unmistakable and to
@@ -5568,9 +5481,7 @@ function evidenceTypeOnFile(num, code) {
    into the right programme's visit folder. */
 function evidenceListHtml(item, program) {
     var types = evidenceTypesFor(item);
-    var gone = evidenceLinesRemoved(item);
-    // Still render when every line has been removed, or the way back would vanish with them.
-    if (!types.length && !gone.length) return '';
+    if (!types.length) return '';
     var ready = docIndexState === 'ready';
     /* The files on file for this item, so each line can list its own underneath it —
        one section for the whole job: see what is there, open it, update it, rename it,
@@ -5598,7 +5509,7 @@ function evidenceListHtml(item, program) {
               + 'Upload' + upInput + '</label>';
         var addMore = on
             ? '<label class="picc-doc-add" title="Add another file to: ' + escapeHtml(t.label) + '">'
-              + '+' + upInput + '</label>'
+              + '+ File' + upInput + '</label>'
             : '';
         var m = evidenceMsgs[item.num + '|' + t.code];
         /* The line's source document, if it has one — a same-origin page under /staff/,
@@ -5607,17 +5518,10 @@ function evidenceListHtml(item, program) {
             ? '<a class="picc-ev-up" style="text-decoration:none;" href="' + escapeHtml(t.source.href) + '" target="_blank" '
               + 'title="' + escapeHtml(t.source.tip || '') + '">' + escapeHtml(t.source.label || 'Open') + '</a>'
             : '';
-        /* Take the line off the card when it asks for a document we do not have. Only the
-           number and the code go through the handler — both are already filename-safe, so
-           nothing needs quoting, and the label is looked up again on the other side. */
-        var rm = '<button type="button" class="picc-ev-rm" '
-            + 'onclick="removeEvidenceLine(\'' + item.num + '\',\'' + t.code + '\')" '
-            + 'title="Remove this line from ' + escapeHtml(item.num)
-            + '. Nothing in the library is deleted, and you can put it back.">\u00D7</button>';
         return '<li class="picc-ev-row' + (on ? ' on' : '') + '">'
             + '<span class="picc-ev-tick">' + tickChar + '</span>'
             + '<span class="picc-ev-label">' + escapeHtml(t.label) + '</span>'
-            + src + up + rm
+            + src + up
             + '<span class="picc-ev-msg" id="evmsg_' + item.num + '_' + t.code + '"'
             + (m ? ' style="color:' + m.colour + '"' : '') + '>'
             + (m ? escapeHtml(m.text) : '') + '</span>'
@@ -5656,16 +5560,8 @@ function evidenceListHtml(item, program) {
     var sub = (docIndexState === 'loading' || docIndexState === 'idle')
         ? ' <span class="picc-ev-checking">— checking the library\u2026</span>'
         : ' <span style="color:#94a3b8;">— click a file to open it; each line turns blue once it has one</span>';
-    /* Removed lines, named, with one click to bring them all back. Without this the
-       card would look like a shorter checklist rather than an edited one. */
-    var goneNote = gone.length
-        ? '<div class="picc-ev-gone">' + gone.length + ' line' + (gone.length === 1 ? '' : 's')
-          + ' removed: ' + gone.map(function (t) { return escapeHtml(t.label); }).join(', ')
-          + '<button type="button" onclick="restoreEvidenceLines(\'' + item.num + '\')" '
-          + 'title="Put every removed line back on this card">Show them again</button></div>'
-        : '';
     return '<div class="picc-evidence-hint"><strong>Evidence</strong>' + sub + dupBtn + note + msgArea
-        + '<ul class="picc-ev-list">' + rows + '</ul>' + goneNote + '</div>';
+        + '<ul class="picc-ev-list">' + rows + '</ul></div>';
 }
 
 /* Status pill for an item that has its OWN evidence lines (an explicit evidenceTypes
@@ -5681,8 +5577,6 @@ function evidenceLinesPill(item) {
     if (docIndexState === 'failed') return statusPill('info', 'library not readable');
     if (docIndexState !== 'ready') return statusPill('none', 'checking files\u2026');
     var types = evidenceTypesFor(item);
-    // Every line removed: there is nothing left to count, so no pill rather than "all 0".
-    if (!types.length) return null;
     var have = types.filter(function (t) { return evidenceTypeOnFile(item.num, t.code); }).length;
     if (have === types.length) return statusPill('ok', 'all ' + have + ' on file');
     return statusPill('open', have + ' of ' + types.length + ' on file');
@@ -6136,7 +6030,10 @@ function docFileRowHtml(num, f, dupOf, fileUnder, addMore) {
     var openTip = canEdit ? 'Opens in the browser editor \u2014 view or edit, and save straight back'
         : preview ? 'Opens in a new tab'
         : 'This type cannot be shown in the browser, so it downloads';
-    return '<li style="display:flex;align-items:center;">'
+    /* Remove leads the row, to the left of the filename. The filename is the only
+       variable-width thing here, so anything after it sits at a different place on every
+       row; in front of it the control lines up down the whole list. */
+    return '<li style="display:flex;align-items:center;">' + rm
         + '<a style="flex:1;min-width:0;" href="#" onclick="event.preventDefault();openDoc(\''
         + q(f.rel) + '\',\'' + q(f.name) + '\',' + (preview ? 'true' : 'false') + ')"'
         + ' title="' + openTip + '">'
@@ -6150,10 +6047,7 @@ function docFileRowHtml(num, f, dupOf, fileUnder, addMore) {
             ? '<span class="picc-doc-dup" title="Same file type and exact same size as &quot;'
               + escapeHtml(dupOf[f.rel]) + '&quot; \u2014 almost certainly a second copy of it">duplicate</span>'
             : '')
-        /* "+" first, "x" last: the two are one character apart in size and meaning poles
-           apart, so the additive one is kept away from the destructive one, and Remove
-           stays at the end of the row where it has always been. */
-        + '</a>' + (addMore || '') + under + upd + ren + rm + '</li>';
+        + '</a>' + (addMore || '') + under + upd + ren + '</li>';
 }
 
 /* Which of an item's files are duplicates, as { rel: nameOfTheOneKept }.
