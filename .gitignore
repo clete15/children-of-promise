@@ -20,6 +20,9 @@ graph-config.json
 uploads/
 filestore/
 Internal/documents/private/
+# Per-child report cards, named for the child. Generated into the working tree and
+# served through the auth-gated endpoints like the rest; nothing here belongs on GitHub.
+Internal/report-cards/
 
 # ── Scratch files ──
 # Temporary output used when reading command results, and PDF text extraction.
