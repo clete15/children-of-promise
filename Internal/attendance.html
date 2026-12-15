@@ -165,6 +165,8 @@
         .at-prog { font-size:0.6rem;font-weight:800;letter-spacing:0.03em;padding:1px 5px;border-radius:999px;vertical-align:middle; }
         .at-prog.ok  { color:var(--sp-good-fg,#16a34a);background:var(--sp-good-bg,rgba(22,163,74,0.14));border:1px solid var(--sp-good-br,rgba(22,163,74,0.4)); }
         .at-prog.bad { color:var(--sp-bad-fg,#dc2626);background:var(--sp-bad-bg,rgba(220,38,38,0.12));border:1px solid var(--sp-bad-br,rgba(220,38,38,0.4)); }
+        /* Weighted-eligibility points beside a name (same badge as the Room Roster). */
+        .at-pts { flex:0 0 auto;font-size:0.6rem;font-weight:800;padding:1px 6px;border-radius:999px;vertical-align:middle;color:var(--sp-accent);background:var(--sp-accent-soft);border:1px solid var(--sp-border); }
         .at-tc-name .ag { font-weight:600;color:var(--sp-muted);font-size:0.68rem;margin-top:1px;font-variant-numeric:tabular-nums; }
 
         /* Weekday mark: a plain "1" on days the child is in the room, blank otherwise. */
@@ -828,7 +830,7 @@ function rosterPanel(roomNames) {
             tag = ` <span class="at-prog ${inProgramRoom ? 'ok' : 'bad'}">${prog}</span>`;
         }
         return `<tr class="${cls.join(' ')}">
-            <td class="at-tc-name"><div class="nm"><span class="nmtxt">${esc(c.name)}</span>${tag}</div><div class="ag">${esc(fmtAge(c.birthDate, c.ageDays))}</div></td>
+            <td class="at-tc-name"><div class="nm"><span class="nmtxt">${esc(c.name)}</span>${tag}${ptsBadge(c)}</div><div class="ag">${esc(fmtAge(c.birthDate, c.ageDays))}</div></td>
             ${dayCells}
         </tr>`;
     };
@@ -1172,6 +1174,38 @@ function waitlistFromRows(rows) {
     });
 }
 
+/* Weighted-eligibility points beside each name on the Actual and Projected cards.
+   Enrolled children (numeric id): the same /api/weighted-eligibility-scores the Room Roster
+   and the Weighted Eligibility tab use; a child with no score gets no badge rather than a
+   low one. Waiting-list children ('w'+id): their waiting-list score, as on the list beside.
+   Loaded once in the background; a failed read leaves the badges off and logs it, so a
+   missing badge never pretends to be "no points". */
+let eligPts = null;
+async function loadEligibilityPts() {
+    try {
+        const res = await apiFetch('/api/weighted-eligibility-scores');
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
+        const m = {};
+        (d.children || []).forEach(c => { if (c.scored && c.points != null) m[String(c.id)] = c.points; });
+        eligPts = m;
+        if (rows().length) showRoom(activeRoom);
+    } catch (e) {
+        console.warn('[ATTENDANCE] weighted-eligibility points not loaded:', e.message || e);
+    }
+}
+function ptsBadge(c) {
+    const id = String((c && c.id) || '');
+    let p = null, what = 'Weighted eligibility';
+    if (id.charAt(0) === 'w') {
+        const w = (waitlistAll || []).find(x => x.id === id);
+        if (w && w.score !== '') { p = w.score; what = 'Waiting-list score'; }
+    } else if (eligPts && eligPts[id] != null) {
+        p = eligPts[id];
+    }
+    return p == null ? '' : `<span class="at-pts" title="${what}: ${esc(p)} points">${esc(p)} pts</span>`;
+}
+
 /* Load what the current view needs, then render. BOTH datasets are loaded because the
    roster panel always compares actual vs projected for the selected room — the user's
    whole point is seeing what changed. The non-active dataset failing is non-fatal: the
@@ -1242,6 +1276,7 @@ if ((location.hash || '').toLowerCase().indexOf('projected') !== -1) {
 } else {
     loadView();
 }
+loadEligibilityPts();   // badges fill in after; never holds up the page
 </script>
 
 <!-- Header Deploy button. Same action and auth as the portal's deploy, living in the header
