@@ -1723,6 +1723,15 @@ function staffScheduleEnsureSQL() {
         UpdatedAt DATETIME DEFAULT GETDATE()
     );
 GO
+/* Section: which room section of the chart this person sits under THIS WEEK, when the
+   director has placed them somewhere other than their own room (the "+ Add staff" line
+   under a room on the Staff Scheduler). It is the scheduler's section label
+   ('Infants', 'Preschool', 'Floats / Coverage' ...), not a RoomNumber, and it belongs to
+   the week: the person's own room link on their staff card is never touched, and next
+   week they are back in their home room unless placed again. Blank = home room. */
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='StaffSchedule' AND COLUMN_NAME='Section')
+    ALTER TABLE StaffSchedule ADD Section NVARCHAR(40) NULL;
+GO
 `;
 }
 
@@ -10914,7 +10923,8 @@ ELSE
             : `WeekStart=${esc(weekStart)} AND StaffId IN (0,${staffId})`;
         const r = runSQLRows(
             `SELECT StaffId,ISNULL(Mon,'') AS Mon,ISNULL(Tue,'') AS Tue,ISNULL(Wed,'') AS Wed,
-                    ISNULL(Thu,'') AS Thu,ISNULL(Fri,'') AS Fri,ISNULL(NoSchoolDays,'') AS NoSchoolDays
+                    ISNULL(Thu,'') AS Thu,ISNULL(Fri,'') AS Fri,ISNULL(NoSchoolDays,'') AS NoSchoolDays,
+                    ISNULL(Section,'') AS Section
              FROM StaffSchedule WHERE ${scope}`,
             staffScheduleEnsureSQL() + 'GO\n');
         if (!r.ok) return sendJSON(res, 500, { error: r.error });
@@ -10975,18 +10985,22 @@ ELSE
             const day = v => String(v == null ? '' : v).trim().slice(0, 40);
             const mon = day(d.mon), tue = day(d.tue), wed = day(d.wed), thu = day(d.thu), fri = day(d.fri);
             const anyDay = mon || tue || wed || thu || fri;
+            /* The room section the person is placed under this week ('' = their own room).
+               Plain label text: letters, digits, spaces and a few separators, capped to the
+               column width, so nothing odd is stored. */
+            const section = String(d.section == null ? '' : d.section).replace(/[^A-Za-z0-9 \/&.\-]/g, '').trim().slice(0, 40);
 
             const where = `StaffId=${staffId} AND WeekStart=${esc(weekStart)}`;
-            // Nothing scheduled and no closed-days note → remove the row entirely.
-            const isEmpty = !anyDay && !noSchool;
+            // Nothing scheduled, no closed-days note and no placement → remove the row entirely.
+            const isEmpty = !anyDay && !noSchool && !section;
             const sql = staffScheduleEnsureSQL() + 'GO\n' + (isEmpty
                 ? `DELETE FROM StaffSchedule WHERE ${where}`
                 : `IF EXISTS (SELECT 1 FROM StaffSchedule WHERE ${where})
     UPDATE StaffSchedule SET Mon=${esc(mon)},Tue=${esc(tue)},Wed=${esc(wed)},Thu=${esc(thu)},Fri=${esc(fri)},
-        NoSchoolDays=${esc(noSchool)},SchoolYear=${esc(year)},UpdatedAt=GETDATE() WHERE ${where}
+        NoSchoolDays=${esc(noSchool)},Section=${section ? esc(section) : 'NULL'},SchoolYear=${esc(year)},UpdatedAt=GETDATE() WHERE ${where}
 ELSE
-    INSERT INTO StaffSchedule (StaffId,WeekStart,SchoolYear,Mon,Tue,Wed,Thu,Fri,NoSchoolDays)
-    VALUES (${staffId},${esc(weekStart)},${esc(year)},${esc(mon)},${esc(tue)},${esc(wed)},${esc(thu)},${esc(fri)},${esc(noSchool)})`);
+    INSERT INTO StaffSchedule (StaffId,WeekStart,SchoolYear,Mon,Tue,Wed,Thu,Fri,NoSchoolDays,Section)
+    VALUES (${staffId},${esc(weekStart)},${esc(year)},${esc(mon)},${esc(tue)},${esc(wed)},${esc(thu)},${esc(fri)},${esc(noSchool)},${section ? esc(section) : 'NULL'})`);
             const r = runSQL(sql);
             if (!r.ok) return sendJSON(res, 500, { error: r.error });
             sendJSON(res, 200, { success: true, cleared: isEmpty });

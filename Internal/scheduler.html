@@ -77,6 +77,17 @@
         .grouprow td { background:linear-gradient(var(--sp-surface-2),var(--sp-surface-2));
             padding:6px 10px;text-align:left;border-bottom:1px solid var(--sp-border);border-top:1px solid var(--sp-border); }
         .grouprow .g-name { font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--primary); }
+        /* "+ Add a line" picker at the foot of each room, and the tag on a line added to a room */
+        .addrow td { padding:5px 10px;text-align:left;border-bottom:1px solid var(--sp-border); }
+        .add-sel { max-width:100%;padding:5px 8px;border:1px dashed var(--sp-border-in);border-radius:6px;
+            background:var(--sp-field-bg);color:var(--sp-text-2);font:inherit;font-size:0.72rem;font-weight:600;cursor:pointer; }
+        .add-sel:hover, .add-sel:focus { border-color:var(--sp-accent);outline:none;color:var(--sp-text); }
+        .grouprow.emptygroup td { opacity:0.8; }
+        td.name-cell .placed-tag { display:block;font-size:0.6rem;font-weight:700;color:#1d4ed8;margin-top:1px; }
+        td.name-cell .placed-x { margin-left:4px;padding:0 5px;font:inherit;font-size:0.6rem;font-weight:700;cursor:pointer;
+            color:var(--sp-text-2);background:transparent;border:1px solid var(--sp-border);border-radius:5px; }
+        td.name-cell .placed-x:hover { color:var(--sp-text);border-color:var(--sp-accent); }
+        tr.flash td { background:rgba(37,99,235,0.14);transition:background 1.6s; }
         .grouprow .g-note { font-size:0.64rem;font-weight:600;color:var(--sp-muted);text-transform:none;letter-spacing:0;margin-left:8px; }
 
         /* Name cell */
@@ -153,7 +164,7 @@
         @media print {
             @page { size: landscape; margin: 10mm; }
             body { background:#fff;color:#000; }
-            .site-header, .em-subnav-wrap, .sch-head, .sch-weeknav, .sch-actions, .off-pill, .ns-chip, .btn-row-save, .save-col, .sch-legend { display:none !important; }
+            .site-header, .em-subnav-wrap, .sch-head, .sch-weeknav, .sch-actions, .off-pill, .ns-chip, .btn-row-save, .save-col, .sch-legend, .addrow, .placed-x, .emptygroup { display:none !important; }
             .sch-layout { padding:0; }
             .sch-card { border:none;box-shadow:none; }
             .sch-body { overflow:visible;padding:0; }
@@ -403,6 +414,10 @@ let staff = [];
 let weekStart = null;
 let noSchoolDays = new Set();
 let schedule = {};           // StaffId -> { Mon..Fri }  (compact text per day)
+/* StaffId -> section label, for people the director has put under a room other than their
+   own FOR THIS WEEK ("+ Add staff" under a room). Saved on the week's row (Section). A
+   person with no entry here sits in the room their staff card says. */
+let placed = {};
 let dirty = new Set();
 
 function esc(v) {
@@ -562,13 +577,14 @@ function bucketLabel(bucket) {
 }
 function bucketByLabel(label) { return BUCKETS.find(b => b.label === label); }
 async function loadWeek() {
-    schedule = {}; noSchoolDays = new Set();
+    schedule = {}; placed = {}; noSchoolDays = new Set();
     try {
         const res = await apiFetch('/api/staff-schedule?weekStart=' + encodeURIComponent(weekStart));
         if (res.ok) {
             const data = await res.json();
             (data.rows || []).forEach(r => {
                 schedule[String(r.StaffId)] = { Mon: r.Mon, Tue: r.Tue, Wed: r.Wed, Thu: r.Thu, Fri: r.Fri };
+                if (String(r.Section || '').trim()) placed[String(r.StaffId)] = String(r.Section).trim();
             });
             String(data.noSchoolDays || '').split(',').forEach(n => {
                 const i = parseInt(n, 10); if (!isNaN(i)) noSchoolDays.add(i);
@@ -589,6 +605,18 @@ function rawBucketOf(s) {
     const b = BUCKETS.find(x => x.rooms.indexOf(rn) !== -1);
     return b ? b.label : 'Unassigned';
 }
+/* The sections a person can be placed under: every classroom bucket, plus Floats. */
+function placeableLabels() { return BUCKETS.map(b => b.label).concat([FLOAT_LABEL]); }
+/* Where a person sits THIS WEEK: the section they were placed in (if it is still a real
+   one), else the room their staff card puts them in. */
+function bucketFor(s) {
+    const p = placed[String(s.Id)];
+    return (p && placeableLabels().indexOf(p) !== -1) ? p : rawBucketOf(s);
+}
+function isPlaced(s) {
+    const p = placed[String(s.Id)];
+    return !!p && placeableLabels().indexOf(p) !== -1 && p !== rawBucketOf(s);
+}
 function groupedStaff() {
     // Floats / Coverage sits after the classrooms; Unassigned (no room, not a float)
     // sits last.
@@ -597,19 +625,22 @@ function groupedStaff() {
     const groups = {};
     staff.forEach(s => {
         if (isHidden(s)) return;                           // scheduler-only hide (record untouched)
-        let b = rawBucketOf(s);
+        let b = bucketFor(s);
         const ov = GROUP_OVERRIDE[b];
         if (ov) { notes[ov.into] = ov.note; b = ov.into; }
         (groups[b] = groups[b] || []).push(s);
     });
+    const placeable = placeableLabels();
     return order
         .filter(label => !GROUP_OVERRIDE[label])          // the folded-away bucket disappears
-        .filter(label => groups[label] && groups[label].length)
+        // Every room keeps its section even with nobody in it, so a line can be added to
+        // it; only Unassigned is shown just when someone is in it.
+        .filter(label => placeable.indexOf(label) !== -1 || (groups[label] && groups[label].length))
         .map(label => ({
             label: label,
             display: sectionDisplayName(label),
             note: notes[label] || '',
-            people: groups[label].sort((a, b) => String(a.Name).localeCompare(String(b.Name)))
+            people: (groups[label] || []).sort((a, b) => String(a.Name).localeCompare(String(b.Name)))
         }));
 }
 
@@ -753,19 +784,84 @@ function renderBody() {
     if (!groups.length) { tbody.innerHTML = '<tr><td class="sch-empty" colspan="7">No staff to schedule.</td></tr>'; return; }
     let html = '';
     groups.forEach(g => {
-        html += '<tr class="grouprow"><td colspan="7"><span class="g-name">' + esc(g.display || g.label) + '</span>'
+        html += '<tr class="grouprow' + (g.people.length ? '' : ' emptygroup') + '"><td colspan="7"><span class="g-name">' + esc(g.display || g.label) + '</span>'
             + (g.note ? '<span class="g-note">· ' + esc(g.note) + '</span>' : '') + '</td></tr>';
         g.people.forEach(s => {
             const id = String(s.Id);
             html += '<tr data-staff="' + id + '">';
             html += '<td class="name-cell"><span class="nm">' + esc(s.Name) + '</span>'
-                + (s.Role ? '<span class="role">' + esc(s.Role) + '</span>' : '') + '</td>';
+                + (s.Role ? '<span class="role">' + esc(s.Role) + '</span>' : '')
+                + (isPlaced(s) ? '<span class="placed-tag">added here this week <button type="button" class="placed-x" '
+                    + 'onclick="returnHome(\'' + id + '\')" title="Take this line out of this room and put ' + esc(firstNameDisplay(s))
+                    + ' back in their own room">\u21A9 own room</button></span>' : '') + '</td>';
             for (let i = 0; i < 5; i++) html += cellHtml(id, i);
             html += '<td class="save-col" style="text-align:center;"><button class="btn-row-save" id="save_' + id + '" onclick="saveRow(\'' + id + '\')" disabled>Save</button></td>';
             html += '</tr>';
         });
+        if (g.label !== 'Unassigned') html += addRowHtml(g);
     });
     tbody.innerHTML = html;
+}
+
+function firstNameDisplay(s) { return String(s.Name || '').trim().split(/\s+/)[0] || 'them'; }
+
+/* The "+ Add staff" line at the foot of a room's section: a picker of everyone on the
+   schedule who is not already in it. Each name says where they are now, so the list
+   doubles as "who is in which room". Picking one puts that person's line under this
+   room for the week on screen (see addToRoom). */
+function addRowHtml(g) {
+    const here = new Set(g.people.map(s => String(s.Id)));
+    const where = s => {
+        const lab = rowBucket[String(s.Id)] || bucketFor(s);
+        return lab === 'Unassigned' ? 'no room' : sectionDisplayName(lab);
+    };
+    const opts = staff
+        .filter(s => !isHidden(s) && !here.has(String(s.Id)))
+        .sort((a, b) => String(a.Name).localeCompare(String(b.Name)))
+        .map(s => '<option value="' + esc(s.Id) + '">' + esc(s.Name) + ' \u2014 now in ' + esc(where(s)) + '</option>')
+        .join('');
+    return '<tr class="addrow"><td colspan="7"><select class="add-sel" data-label="' + esc(g.label) + '" onchange="addToRoom(this)" '
+        + 'aria-label="Add a staff member to ' + esc(g.display || g.label) + '">'
+        + '<option value="">+ Add a line for someone in ' + esc(g.display || g.label) + '\u2026</option>' + opts + '</select></td></tr>';
+}
+
+/* A re-render drops every unsaved edit that is still open in a picker, because the cells
+   are rebuilt from `schedule`. So before one, copy each unsaved row's on-screen values
+   back into `schedule` and re-mark it dirty afterwards. */
+function renderKeepingEdits(alsoDirty) {
+    const pending = Array.from(dirty);
+    pending.forEach(p => {
+        const b = collectRow(p);
+        schedule[p] = { Mon: b.mon, Tue: b.tue, Wed: b.wed, Thu: b.thu, Fri: b.fri };
+    });
+    render();
+    pending.concat(alsoDirty || []).forEach(id => markDirty(id));
+}
+
+/* Put somebody's line under a room for the week on screen. They move out of their own
+   room's section for this week (a person has one line a week, so their hours stay one
+   set), and the line is marked unsaved until Save. Their staff card is not touched. */
+function addToRoom(sel) {
+    const id = String(sel.value || '');
+    const label = sel.dataset.label;
+    if (!id || !label) return;
+    const s = staff.find(x => String(x.Id) === id);
+    if (!s) return;
+    if (rawBucketOf(s) === label) delete placed[id]; else placed[id] = label;
+    renderKeepingEdits([id]);
+    const row = document.querySelector('tr[data-staff="' + id + '"]');
+    if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
+    showNotification(s.Name + ' is on the chart under ' + sectionDisplayName(label)
+        + ' for ' + weekLabel().replace('Week of ', 'the week of ') + '. Set the hours and press Save.', 'success');
+}
+
+// Take a line back out of a room it was added to: the person returns to their own room.
+function returnHome(id) {
+    id = String(id);
+    delete placed[id];
+    renderKeepingEdits([id]);
+    const s = staff.find(x => String(x.Id) === id);
+    showNotification((s ? s.Name : 'That person') + ' is back in their own room. Press Save to keep it.', 'success');
 }
 
 function render() {
@@ -819,9 +915,12 @@ async function toggleNoSchool(dayIdx) {
 
 // ── Save ────────────────────────────────────────────────────────────────────────
 function collectRow(id) {
+    const person = staff.find(x => String(x.Id) === String(id));
     const body = {
         weekStart: weekStart, staffId: parseInt(id, 10),
-        noSchoolDays: Array.from(noSchoolDays).sort((a, b) => a - b).join(',')
+        noSchoolDays: Array.from(noSchoolDays).sort((a, b) => a - b).join(','),
+        // The room section they were added under this week; '' = their own room.
+        section: (person && isPlaced(person)) ? placed[String(id)] : ''
     };
     for (let i = 0; i < 5; i++) body[DAYS[i].toLowerCase()] = cellToStored(id, i);
     return body;
