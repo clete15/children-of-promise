@@ -118,6 +118,8 @@
         .cfg-pill:hover { border-color:#93c5fd;background:#eef2ff; }
         .cfg-pill.on { background:#dcfce7;border-color:#86efac;color:#166534; }
         .cfg-pill.off { opacity:0.75; }
+        .cfg-pill.warn { background:#fef3c7;border-color:#f59e0b;color:#92400e; }
+        .cfg-pill.paper { background:#fefce8;border-color:#fde047;color:#854d0e; }
 
         /* PICC document form modal — same shell as the ISBE roster forms, rendered by
            pi-forms.js. Copied here so the forms open on this page too. */
@@ -815,15 +817,28 @@ async function createWeightedEligibility(studentId, button) {
 function parentInterviewAdminCell(s) {
     var scan = (window.ChildForms && ChildForms.fileFor) ? ChildForms.fileFor(s.Id, 'ParentInterview', 'interviewform') : null;
     var ticked = !!(TRACKING[s.Id] || {}).ParentInterview;
-    var hasForm = (window.ChildForms && ChildForms.hasForm) ? ChildForms.hasForm(s.Id, 'ParentInterview') : false;
-    var on = !!(scan && scan.relPath) || hasForm || ticked;
+    /* Same rule as the ISBE roster, from the one place it lives (ChildForms.state):
+       green = signed scan or an interview the parent signed; amber = saved but unsigned
+       (a draft, often just the pre-filled answers); yellow = ticked as on paper only. */
+    var st = (window.ChildForms && ChildForms.state)
+        ? ChildForms.state(s.Id, 'ParentInterview', ticked, String(s.PFA_PI_na || '').trim().toUpperCase() === 'PI')
+        : (ticked ? 'tick' : 'none');
+    if (scan && scan.relPath) st = 'form';
+    var on = st === 'form';
+    var cls = on ? 'on' : (st === 'partial' ? 'warn' : (st === 'tick' || st === 'tick-only' || st === 'unknown') ? 'paper' : 'off');
+    var label = on ? '\u2713 on file' : st === 'partial' ? '\u25B2 unsigned'
+        : (st === 'tick' || st === 'tick-only' || st === 'unknown') ? 'ticked, no form' : 'not on file';
     var title = on
         ? 'Parent Interview on file \u2014 click to open and review or update'
+        : st === 'partial'
+            ? 'Saved but not signed by the parent, so this is a draft. Click to finish and sign it, or upload the signed paper copy.'
+        : (st === 'tick' || st === 'tick-only')
+            ? 'Only ticked, with no interview behind it. Click to complete and sign it, or upload the signed paper copy.'
         : 'Open the Parent Interview \u2014 pre-fills from pre-enrollment; fill, sign, and save';
     return '<td class="cfg-cell' + (on ? ' filed' : '') + '">'
-        + '<a href="#" class="cfg-pill ' + (on ? 'on' : 'off') + '" title="' + title + '"'
+        + '<a href="#" class="cfg-pill ' + cls + '" title="' + title + '"'
         + ' onclick="event.preventDefault();CofpForms.openInterview(' + s.Id + ')">'
-        + (on ? '\u2713 on file' : 'not on file') + '</a>'
+        + label + '</a>'
         + '</td>';
 }
 function renderAdmin() {

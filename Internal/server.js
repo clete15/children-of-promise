@@ -5545,6 +5545,16 @@ const history = EH({ runSQL, runSQLRows, esc });
    family and read by everything that needs them. See family-data.js. */
 const family = require('./family-data.js')({ runSQL, runSQLRows, esc, parseLooseDate: EH.parseLooseDate, PI_INTERVIEW_ORDER,
     suggestRiskAnswers });
+/* After a Parent Interview or permission slip is saved: fill the family record's blanks
+   from it. The form is already saved, so a failure here is logged loudly and reported in
+   the response, never turned into a failed save. */
+function fillFamilyFromForm(studentId, form, by) {
+    let out;
+    try { out = family.fillFromForms(studentId, form, by); }
+    catch (err) { out = { ok: false, error: err.message }; }
+    if (!out || !out.ok) console.error('[FAMILY] could not fill the family record from the ' + form + ' for child ' + studentId + ': ' + ((out && out.error) || 'unknown error'));
+    return out;
+}
 
 const piEnrollmentSheet = require('./pi-enrollment-sheet.js')({
     runSQL, runSQLRows, esc, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER, family,
@@ -6911,7 +6921,7 @@ ELSE SELECT 'MR_CONFLICT=' + CAST(ISNULL(@v, 0) AS VARCHAR(12));`);
         // Tables touched here get the SchoolYear migration first, for the same reason
         // every other reader does: without it an older table fails forever.
         const tables = [...new Set(sources.map(([, table]) => table))];
-        let sql = childFileEnsureSQL() + tables.map(t => schoolYearColumnSQL(t)).join('')
+        let sql = childSignatureEnsureSQL() + childFileEnsureSQL() + tables.map(t => schoolYearColumnSQL(t)).join('')
             + `IF OBJECT_ID('tempdb..#cf') IS NOT NULL DROP TABLE #cf;
 CREATE TABLE #cf (Field NVARCHAR(60), StudentId INT, Dt NVARCHAR(40));
 `;
@@ -6934,6 +6944,18 @@ CREATE TABLE #cf (Field NVARCHAR(60), StudentId INT, Dt NVARCHAR(40));
         sql += `INSERT INTO #cf (Field,StudentId,Dt)
 SELECT 'ParentInterview',StudentId,ISNULL(CONVERT(NVARCHAR(40),UploadedAt,120),'')
 FROM ChildFiles WHERE FormField='ParentInterview' AND Kind='interviewform';
+`;
+        /* "ParentInterviewSigned": the saved interview carries a parent signature, either
+           typed/portal-signed into the row or drawn on the pad (ChildSignatures). A
+           ParentInterviews row on its own is only a draft: staff pressing Save with the
+           pre-enrollment answers pre-filled creates one, and so did every older code path.
+           ChildForms.state() turns the Parent Interview green only for a scan or a signed
+           row; an unsigned row reads amber. Once per child, so never year-filtered. */
+        sql += `IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='ParentInterviews')
+    EXEC('INSERT INTO #cf (Field,StudentId,Dt) SELECT ''ParentInterviewSigned'', StudentId, ISNULL(CAST(InterviewDate AS NVARCHAR(40)),'''') FROM ParentInterviews WHERE NULLIF(LTRIM(RTRIM(ISNULL(CAST(ParentSignature AS NVARCHAR(MAX)),''''))),'''') IS NOT NULL');
+INSERT INTO #cf (Field,StudentId,Dt)
+SELECT 'ParentInterviewSigned',StudentId,ISNULL(CONVERT(NVARCHAR(40),SignedAt,120),'')
+FROM ChildSignatures WHERE FormField='ParentInterview' AND Role='parent';
 `;
         // MAX picks a date over a blank one where a child somehow has two rows.
         sql += `SELECT Field, StudentId, MAX(Dt) AS Dt FROM #cf GROUP BY Field, StudentId;
@@ -7785,7 +7807,8 @@ SELECT @@ROWCOUNT AS Copied;`;
                 + trackingTickSQL(studentId, year, 'ParentInterview');
             const r = runSQL(sql);
             if (!r.ok) return sendJSON(res, 500, { error: r.error });
-            sendJSON(res, 200, { success: true });
+            const fam = fillFamilyFromForm(studentId, 'interview', actorLabel(req));
+            sendJSON(res, 200, { success: true, family: fam });
         });
         return;
     }
@@ -7855,7 +7878,8 @@ SELECT @@ROWCOUNT AS Copied;`;
                 + trackingTickSQL(studentId, slipYear, 'PermissionSlip');
             const r = runSQL(sql);
             if (!r.ok) return sendJSON(res, 500, { error: r.error });
-            sendJSON(res, 200, { success: true });
+            const fam = fillFamilyFromForm(studentId, 'slip', actorLabel(req));
+            sendJSON(res, 200, { success: true, family: fam });
         });
         return;
     }
@@ -8234,6 +8258,7 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
                     + trackingTickSQL(studentId, formYear, 'PermissionSlip');
                 const r = runSQL(sql);
                 if (!r.ok) return sendJSON(res, 500, { error: r.error });
+                fillFamilyFromForm(studentId, 'slip', 'parent portal');
                 return sendJSON(res, 200, { success: true });
             }
 
@@ -8278,6 +8303,7 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
                     + trackingTickSQL(studentId, formYear, 'ParentInterview');
                 const r = runSQL(sql);
                 if (!r.ok) return sendJSON(res, 500, { error: r.error });
+                fillFamilyFromForm(studentId, 'interview', 'parent portal');
                 return sendJSON(res, 200, { success: true });
             }
 

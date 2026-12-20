@@ -774,6 +774,10 @@
                     // whole interview and not just the summary boxes.
                     blocks: (typeof interviewFormBlocks === 'function') ? interviewFormBlocks(formData) : []
                 }, true);   // file the PDF even when no signature was drawn on the pad
+                // Green only once the parent has signed; an unsigned save stays an amber draft.
+                if (body.parentSignature || ChildForms().hasSignature(currentInterviewStudentId, 'ParentInterview', 'parent')) {
+                    ChildForms().mark(currentInterviewStudentId, 'ParentInterviewSigned', body.interviewDate);
+                }
                 refreshActiveView();
                 if (sigProblems.length) {
                     alert('The interview was saved, but the signed copy was not filed:\n\n' + sigProblems.join('\n'));

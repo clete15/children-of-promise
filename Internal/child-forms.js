@@ -344,6 +344,18 @@
         if (field === 'ParentInterview' && hasFile(studentId, field, 'interviewform')) return 'form';
         if (loadState !== 'ready') return ticked ? 'unknown' : 'none';
 
+        if (field === 'ParentInterview') {
+            /* Green means evidence: a scan (handled above) or an electronic interview the
+               parent signed. A saved row with no signature is a DRAFT. Pre-enrollment
+               answers are pre-filled into the form, so a Save pressed before the family
+               signs leaves a half-filled, unsigned interview that must not read as done.
+               Draft or bare tick on a PI child is 'partial'/'tick-only' (not done); a
+               non-PI child keeps the working-tick rule. */
+            if (hasForm(studentId, 'ParentInterviewSigned')) return 'form';
+            if (hasForm(studentId, field)) return 'partial';
+            return ticked ? (isPI ? 'tick-only' : 'tick') : 'none';
+        }
+
         if (isScreening(field)) {
             var scored = hasForm(studentId, field);           // scores filed as the signed summary PDF
             // The uploaded ASQ/ASE, under either the current or the retired kind.

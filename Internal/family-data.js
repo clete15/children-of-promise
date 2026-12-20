@@ -668,6 +668,144 @@ SELECT 'FAMILY_GROUP=' + CAST(@h AS VARCHAR(12));`;
         return out;
     }
 
+    // An existing household whose guardian has exactly this name (any case/punctuation), or 0.
+    function householdByName(name) {
+        const want = normName(name);
+        if (!want || want.length < 3) return 0;
+        const gs = rows(`SELECT HouseholdId, ISNULL(FirstName,'') AS FirstName, ISNULL(LastName,'') AS LastName FROM dbo.Guardians`, 'the guardians');
+        const hit = gs.find(g => normName(fullName(g)) === want);
+        return hit ? parseInt(hit.HouseholdId, 10) : 0;
+    }
+    // The newest permission slip's typed parent name for one child ('' when none).
+    function slipParentName(studentId) {
+        const r = rows(`SELECT TOP 1 ISNULL(ParentName,'') AS ParentName, ISNULL(ParentSignature,'') AS ParentSignature
+                        FROM PermissionSlips WHERE StudentId=${parseInt(studentId, 10)}
+                        ORDER BY ISNULL(UpdatedAt, CreatedAt) DESC, Id DESC`, 'the permission slip')[0];
+        if (!r) return '';
+        const n = clean(r.ParentName) || (/^data:/i.test(clean(r.ParentSignature)) ? '' : clean(r.ParentSignature));
+        return n.length >= 3 && /[a-z]/i.test(n) && !/^(n\/?a|none|parent|guardian|mom|dad|test)$/i.test(n) ? n : '';
+    }
+
+    /* A form staff (or a parent) just saved about this child: copy what it says into the
+       family record WHERE THE FAMILY RECORD IS BLANK. The family record is the source of
+       truth; a form only fills its gaps, never overwrites it.
+         form 'interview'  parents, contact details, address, and the risk answers
+                           (read through the same rules the Weighted Eligibility form uses)
+         form 'slip'       the parent's name, only when the child has no parent on file
+       A child with no family yet joins a sibling's household when the parent's email,
+       phone or name already belongs to one. Also fills a blank home language on the
+       enrollment row from the interview. Never throws: { ok, changed } or { ok:false, error }. */
+    function fillFromForms(studentId, form, by) {
+        try {
+            const e = ensure();
+            if (!e.ok) return { ok: false, error: e.error };
+            const id = parseInt(studentId, 10);
+            if (!(id > 0)) return { ok: false, error: 'missing id' };
+            const who = esc(clean(by || 'form').slice(0, 100));
+            const kid = rows(`SELECT ISNULL(HouseholdId,0) AS HouseholdId FROM rptMasterEnrollment WHERE Id=${id}`, 'the child')[0];
+            if (!kid) return { ok: false, error: 'child ' + id + ' not found' };
+            let hid = parseInt(kid.HouseholdId, 10) || 0;
+            if (hid && !rows(`SELECT Id FROM dbo.Households WHERE Id=${hid}`, 'the household').length) hid = 0;
+            const have = hid ? guardianRows([hid]) : [];
+
+            let incoming = [], household = null, source = '';
+            if (form === 'interview') {
+                const iv = interviewGuardians([id])[String(id)];
+                if (iv) { incoming = iv.guardians; household = iv.household; source = 'parent interview'; }
+            } else if (form === 'slip' && !have.length) {
+                const n = slipParentName(id);
+                if (n) { incoming = [Object.assign(splitName(n), { Source: 'permission slip' })]; source = 'permission slip'; }
+            }
+
+            let sql = `SET NOCOUNT ON; SET XACT_ABORT ON;
+BEGIN TRAN;
+DECLARE @h INT = ${hid || 'NULL'};
+`;
+            let changed = 0;
+            const col = (g, c, n) => clean(g[c]).slice(0, n);
+
+            if (incoming.length && !have.length) {
+                // No parent on file: join a sibling's family if this parent is already known.
+                const join = hid ? 0 : (householdByContact(contactKey(incoming[0])) || householdByName(fullName(incoming[0])));
+                if (join) {
+                    sql += `SET @h = ${join};\nUPDATE rptMasterEnrollment SET HouseholdId=@h WHERE Id=${id};\n`;
+                    changed++;
+                } else {
+                    const hh = household || {};
+                    sql += `IF @h IS NULL
+BEGIN
+    INSERT INTO dbo.Households (${HOUSEHOLD_COLS.map(([c]) => c).join(',')}, UpdatedBy) VALUES (${HOUSEHOLD_COLS.map(([c, n]) => txt(clean(hh[c]).slice(0, n))).join(',')}, ${who});
+    SET @h = CAST(SCOPE_IDENTITY() AS INT);
+    UPDATE rptMasterEnrollment SET HouseholdId=@h WHERE Id=${id};
+END
+`;
+                    // A joined family already has its parents; a new or empty one gets these.
+                    sql += `IF NOT EXISTS (SELECT 1 FROM dbo.Guardians WHERE HouseholdId=@h)
+BEGIN
+${incoming.slice(0, MAX_GUARDIANS).map((g, i) => `    INSERT INTO dbo.Guardians (HouseholdId,SortOrder,${GUARDIAN_COLS.map(([c]) => c).join(',')},Source,UpdatedBy) VALUES (@h,${i + 1},${GUARDIAN_COLS.map(([c, n]) => txt(col(g, c, n))).join(',')},${txt(source)},${who});`).join('\n')}
+END
+`;
+                    changed++;
+                }
+            } else if (incoming.length && have.length) {
+                // Parents on file: fill their blank details, and add a parent the form names
+                // who is not on file yet (up to the limit). Nobody is renamed or removed.
+                let next = have.reduce((m, g) => Math.max(m, parseInt(g.SortOrder, 10) || 0), 0);
+                let count = have.length;
+                incoming.forEach(g => {
+                    const same = have.find(x => normName(fullName(x)) === normName(fullName(g)));
+                    if (same) {
+                        const sets = GUARDIAN_COLS.filter(([c]) => c !== 'FirstName' && c !== 'LastName' && !clean(same[c]) && clean(g[c]))
+                            .map(([c, n]) => `${c}=${txt(col(g, c, n))}`);
+                        if (sets.length) {
+                            sql += `UPDATE dbo.Guardians SET ${sets.join(',')},UpdatedAt=SYSDATETIME(),UpdatedBy=${who} WHERE Id=${parseInt(same.Id, 10)};\n`;
+                            changed++;
+                        }
+                    } else if (count < MAX_GUARDIANS && (clean(g.FirstName) || clean(g.LastName))) {
+                        next++; count++;
+                        sql += `INSERT INTO dbo.Guardians (HouseholdId,SortOrder,${GUARDIAN_COLS.map(([c]) => c).join(',')},Source,UpdatedBy) VALUES (@h,${next},${GUARDIAN_COLS.map(([c, n]) => txt(col(g, c, n))).join(',')},${txt(source)},${who});\n`;
+                        changed++;
+                    }
+                });
+            }
+            // The address: blank parts only.
+            if (household && HOUSEHOLD_COLS.some(([c]) => clean(household[c]))) {
+                const sets = HOUSEHOLD_COLS.filter(([c]) => clean(household[c]))
+                    .map(([c, n]) => `${c}=CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(${c},''))),'') IS NULL THEN ${txt(clean(household[c]).slice(0, n))} ELSE ${c} END`);
+                sql += `IF @h IS NOT NULL UPDATE dbo.Households SET ${sets.join(',')},UpdatedAt=SYSDATETIME(),UpdatedBy=${who} WHERE Id=@h;\n`;
+            }
+
+            // Risk answers, from the same records and rules as the Weighted Eligibility form.
+            if (form === 'interview' && typeof suggestRiskAnswers === 'function') {
+                const s = suggestRiskAnswers([id])[String(id)];
+                const ans = s ? s.answers : {};
+                const known = RISK_COLS.filter(c => clean(ans[c]));
+                if (known.length) {
+                    sql += `IF EXISTS (SELECT 1 FROM dbo.ChildRiskFactors WHERE StudentId=${id})
+    UPDATE dbo.ChildRiskFactors SET ${known.map(c => `${c}=CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(${c},''))),'') IS NULL THEN ${txt(clean(ans[c]).slice(0, 50))} ELSE ${c} END`).join(',')},UpdatedAt=SYSDATETIME(),UpdatedBy=${who} WHERE StudentId=${id};
+ELSE
+    INSERT INTO dbo.ChildRiskFactors (StudentId,${RISK_COLS.join(',')},SourceApplicationId,Source,UpdatedBy) VALUES (${id},${RISK_COLS.map(c => txt(clean(ans[c]).slice(0, 50))).join(',')},${parseInt(s.applicationId, 10) || 'NULL'},N'records',${who});
+`;
+                    changed++;
+                }
+                // The enrollment row's home language, when it is blank and the interview names one.
+                const lang = clean(((incoming[0] || {}).Language) || '');
+                if (lang) {
+                    // Cut to the column's own size so a long answer cannot fail the whole save.
+                    const room = `CASE WHEN COL_LENGTH('rptMasterEnrollment','HomeLanguage') < 0 THEN 4000 ELSE COL_LENGTH('rptMasterEnrollment','HomeLanguage')/2 END`;
+                    sql += `UPDATE rptMasterEnrollment SET HomeLanguage=LEFT(${txt(lang.slice(0, 50))}, ${room}) WHERE Id=${id} AND NULLIF(LTRIM(RTRIM(ISNULL(HomeLanguage,''))),'') IS NULL;\n`;
+                }
+            }
+            if (!changed && !household) return { ok: true, changed: 0 };
+            sql += `COMMIT;
+SELECT 'FAMILY_FILLED=' + CAST(ISNULL(@h,0) AS VARCHAR(12));`;
+            const r = runSQL(sql);
+            if (!r.ok) return { ok: false, error: r.error };
+            if (r.sqlError || !/FAMILY_FILLED=\d+/.test(r.data || '')) return { ok: false, error: r.sqlError || 'no confirmation from the database' };
+            return { ok: true, changed, householdId: parseInt(r.data.match(/FAMILY_FILLED=(\d+)/)[1], 10) || 0 };
+        } catch (err) { return { ok: false, error: err.message }; }
+    }
+
     function plan() {
         const e = ensure();
         if (!e.ok) return { status: 500, error: 'The family tables are not available: ' + e.error };
@@ -821,7 +959,7 @@ SELECT 'RISK_OK=1';`);
     }
 
     return { ensure, read, households, forChildren, intakeShape, intakeFor, guardianNames, save, link,
-        adoptApplication, plan: publicPlan, applyPlan, RISK_FIELDS, RISK_COLS };
+        adoptApplication, fillFromForms, plan: publicPlan, applyPlan, RISK_FIELDS, RISK_COLS };
 };
 module.exports.RISK_FIELDS = RISK_FIELDS;
 module.exports.RISK_COLS = RISK_COLS;

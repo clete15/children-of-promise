@@ -3159,6 +3159,14 @@ function renderRoster() {
                         + ' onclick="event.preventDefault();openInterview(' + s.Id + ')">\u2713 on file</a>'
                         + '</td>';
                 }
+                /* Saved but not signed by the parent: a draft, not evidence. Amber, and it
+                   opens the saved draft so the family can finish and sign it. */
+                if (st === 'partial') {
+                    return '<td class="' + tdc + '">'
+                        + '<a class="cf-pill cf-pill-partial" href="#" title="A Parent Interview was saved but the parent has not signed it, so it is a draft. Click to open it, finish and sign; this turns green once signed or a signed scan is uploaded."'
+                        + ' onclick="event.preventDefault();openInterview(' + s.Id + ')">\u25B2 unsigned</a>'
+                        + '</td>';
+                }
                 /* Not done yet. [form] opens the electronic modal — it pre-fills from the
                    family's pre-enrollment record, and the family fills the rest, signs,
                    and saves there. The interview-only sections (medical/social history,
@@ -3436,6 +3444,10 @@ async function saveInterview() {
                 // whole interview and not just the summary boxes.
                 blocks: interviewFormBlocks(formData)
             }, true);   // file the PDF even when no signature was drawn on the pad
+            // Green only once the parent has signed; an unsigned save stays an amber draft.
+            if (body.parentSignature || ChildForms.hasSignature(currentInterviewStudentId, 'ParentInterview', 'parent')) {
+                ChildForms.mark(currentInterviewStudentId, 'ParentInterviewSigned', body.interviewDate);
+            }
             refreshActiveView();
             if (sigProblems.length) {
                 alert('The interview was saved, but the signed copy was not filed:\n\n'
