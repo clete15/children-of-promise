@@ -539,6 +539,14 @@
         .mon-export-txt { flex:1;min-width:220px;font-size:0.72rem;color:#334155;line-height:1.45; }
         .mon-export-msg { flex-basis:100%;font-size:0.72rem;font-weight:600; }
         .mon-export-msg:empty { display:none; }
+        /* PI Enrollment Spreadsheet button (card header, PI only) and its result message */
+        .pi-enroll-btn { font:inherit;font-size:0.72rem;font-weight:800;color:#fff;background:#2563eb;border:none;
+                         padding:6px 12px;border-radius:7px;cursor:pointer;white-space:nowrap; }
+        .pi-enroll-btn:hover { filter:brightness(1.08); }
+        .pi-enroll-btn:disabled { background:#94a3b8;cursor:default; }
+        .pi-enroll-msg { padding:8px 20px;font-size:0.74rem;font-weight:600;line-height:1.5;white-space:pre-line;
+                         border-bottom:1px solid var(--border); }
+        .pi-enroll-msg:empty { display:none; }
         .picc-doc-dup { flex-shrink:0;font-size:0.62rem;font-weight:700;color:#6d28d9;background:#f5f3ff;padding:1px 6px;border-radius:8px; }
         .picc-docs-dupbtn { margin-left:auto;padding:2px 9px;font:inherit;font-size:0.64rem;font-weight:700;color:#6d28d9;
                             background:#f5f3ff;border:1px solid #ddd6fe;border-radius:5px;cursor:pointer; }
@@ -751,6 +759,10 @@
             <div class="isbe-header">
                 <h2 id="isbeTitle">PI Roster</h2>
                 <span id="isbeCount"></span>
+                <!-- PI only: fills the monitors' FY27 Enrollment Spreadsheet from our records
+                     and downloads it, ready to open in Excel and upload to SharePoint. -->
+                <button type="button" id="piEnrollBtn" class="pi-enroll-btn" onclick="downloadPiEnrollment()"
+                        title="Fills in the monitors' FY27 Enrollment Spreadsheet (Active and Exited tabs) from our records, as of today, and downloads it to open in Excel.">&#x1F4CA; PI Enrollment Spreadsheet (FY27)</button>
                 <!-- Everything per-child is stored against a school year. Checklist
                      items reset each year because permission, screenings and the
                      goal plan are annual, so the year in view matters. -->
@@ -760,6 +772,7 @@
                     <span id="yearBadge"></span>
                 </div>
             </div>
+            <div id="piEnrollMsg" class="pi-enroll-msg" role="status"></div>
             <!-- The three per-child views of the roster, one at a time:
                    Teacher Files — the classroom columns (data-group="teacher")
                    Admin Files   — the office columns   (data-group="admin")
@@ -1850,6 +1863,11 @@ function setProgramProgram(p) {
        in loadCompliance), so on PFA the suffix comes off instead of mislabelling the view. */
     const piccSuffix = document.getElementById('compliancePiccLabel');
     if (piccSuffix) piccSuffix.style.display = (p === 'PI') ? '' : 'none';
+    // The monitors' enrollment spreadsheet is a Prevention Initiative document; PFA has none.
+    const piEnrollBtn = document.getElementById('piEnrollBtn');
+    if (piEnrollBtn) piEnrollBtn.style.display = (p === 'PI') ? '' : 'none';
+    const piEnrollMsg = document.getElementById('piEnrollMsg');
+    if (piEnrollMsg && p !== 'PI') piEnrollMsg.textContent = '';
     updateRosterCount();
     renderActiveView();
 }
@@ -6209,6 +6227,50 @@ async function renameCardDoc(num, rel, name) {
 /* The top-of-panel export. Fetched WITH credentials (a plain link cannot send the
    sign-in header, so it would download a page saying "Unauthorized" named .zip), then
    saved from the blob. The server builds the whole tree; see buildMonitoringExport. */
+/* Download the monitors' FY27 Enrollment Spreadsheet, filled in from our records.
+   A plain link cannot send the sign-in header, so it is fetched and saved from a blob
+   (same as downloadMonitoringZip). The server lists anything it could not fill from our
+   records (a parent name, a leaving date ...) in X-Enroll-Warnings; those are shown, not
+   buried, because the sheet goes to the monitors as it stands. */
+function downloadPiEnrollment() {
+    var btn = document.getElementById('piEnrollBtn');
+    var msg = document.getElementById('piEnrollMsg');
+    var say = function (t, c) { if (msg) { msg.textContent = t; msg.style.color = c || '#334155'; } };
+    if (btn) btn.disabled = true;
+    say('Filling in the spreadsheet\u2026');
+    fetch('/api/pi-enrollment-sheet', {
+        headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {}
+    }).then(function (r) {
+        if (r.status === 401 || r.status === 403) throw new Error('this needs a centre administrator sign-in');
+        var ct = r.headers.get('content-type') || '';
+        if (!r.ok || ct.indexOf('macroEnabled') === -1) {
+            return r.text().then(function (t) {
+                var j = null; try { j = JSON.parse(t); } catch (e) { j = null; }
+                throw new Error((j && j.error) || ('HTTP ' + r.status));
+            });
+        }
+        var cd = r.headers.get('content-disposition') || '';
+        var m = cd.match(/filename="([^"]+)"/);
+        var warnings = [];
+        try { warnings = JSON.parse(decodeURIComponent(r.headers.get('x-enroll-warnings') || '[]')); } catch (e) { warnings = []; }
+        var info = { active: r.headers.get('x-enroll-active') || '?', exited: r.headers.get('x-enroll-exited') || '?', warnings: warnings };
+        return r.blob().then(function (b) { return { blob: b, name: m ? m[1] : 'FY27 Enrollment Spreadsheet for CB-FCCH.xlsm', info: info }; });
+    }).then(function (z) {
+        var url = URL.createObjectURL(z.blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = z.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+        var w = z.info.warnings;
+        say('\u2713 Downloaded "' + z.name + '": ' + z.info.active + ' enrolled on the Active tab, ' + z.info.exited
+            + ' on the Exited tab. Open it in Excel and choose Enable Editing; upload it to SharePoint as it is.'
+            + (w.length ? '\n\nCheck before you upload:\n\u2022 ' + w.join('\n\u2022 ') : ''),
+            w.length ? '#92400e' : '#166534');
+    }).catch(function (e) {
+        say('Could not build the spreadsheet: ' + e.message, '#b91c1c');
+    }).then(function () { if (btn) btn.disabled = false; });
+}
+
 function downloadMonitoringZip(program) {
     var btn = document.getElementById('monExportBtn');
     var msg = document.getElementById('monExportMsg');

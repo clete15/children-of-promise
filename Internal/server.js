@@ -5426,6 +5426,13 @@ function sendJSON(res, status, body) {
 const EH = require('./enrollment-history.js');
 const history = EH({ runSQL, runSQLRows, esc });
 
+/* The monitors' FY27 CB-FCCH Enrollment Spreadsheet, filled in from our records. See
+   pi-enrollment-sheet.js. The blank template is committed in Internal/templates/. */
+const piEnrollmentSheet = require('./pi-enrollment-sheet.js')({
+    runSQLRows, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER,
+    templatePath: path.join(__dirname, 'templates', require('./pi-enrollment-sheet.js').TEMPLATE_FILE)
+});
+
 /* Personnel Activity, filled from the staff scheduler (FY 2026-27 on). See personnel-sync.js. */
 const personnelSync = require('./personnel-sync.js')({ runSQL, runSQLRows, esc });
 /* The monthly Personnel Activity Reports (signed by the employee and an authorised representative). */
@@ -10510,6 +10517,36 @@ GO
             console.log('[DOC RENAME] ' + rel + '  ->  ' + newRel);
             return sendJSON(res, 200, { success: true, name: newName, relPath: newRel });
         });
+    }
+
+    /* The PI monitors' enrollment spreadsheet (Active + Exited tabs), filled in from our own
+       records, as a download. GET /api/pi-enrollment-sheet[?asOf=YYYY-MM-DD]; asOf is the
+       Prep Meeting date and defaults to today. Centre admin: it carries every PI child's
+       name and birth date and the parents' names. Warnings (a missing parent name, an
+       inactive child with no leaving date ...) travel in X-Enroll-Warnings so the page can
+       show them; they are never silently dropped, and a failed read is an error, not a
+       short list. See pi-enrollment-sheet.js. */
+    if (req.method === 'GET' && url.startsWith('/api/pi-enrollment-sheet')) {
+        if (!checkAuth(req, res)) return;
+        const qs = new URLSearchParams(req.url.split('?')[1] || '');
+        let out;
+        try { out = piEnrollmentSheet.generate(qs.get('asOf') || ''); }
+        catch (e) {
+            console.error('[PI ENROLLMENT SHEET] failed:', e);
+            return sendJSON(res, 500, { error: 'Could not build the spreadsheet: ' + e.message });
+        }
+        if (out.error) return sendJSON(res, out.status || 500, { error: out.error });
+        const fileName = 'FY27 Enrollment Spreadsheet for CB-FCCH - Children of Promise (as of ' + out.asOf + ').xlsm';
+        res.writeHead(200, {
+            'Content-Type': 'application/vnd.ms-excel.sheet.macroEnabled.12',
+            'Content-Disposition': 'attachment; filename="' + fileName.replace(/[^\w .()-]/g, '_') + '"',
+            'Content-Length': out.buffer.length,
+            'Cache-Control': 'no-store',
+            'X-Enroll-Active': String(out.activeCount),
+            'X-Enroll-Exited': String(out.exitedCount),
+            'X-Enroll-Warnings': encodeURIComponent(JSON.stringify(out.warnings || []))
+        });
+        return res.end(out.buffer);
     }
 
     /* Export the monitoring evidence as one ZIP laid out exactly like the monitor's
