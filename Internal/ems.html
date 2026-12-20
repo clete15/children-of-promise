@@ -1141,6 +1141,8 @@ const FAM_GCOLS = [['FirstName', 'First name'], ['LastName', 'Last name'], ['Rel
     ['Phone', 'Phone'], ['Email', 'Email'], ['Employer', 'Employer'], ['WorkPhone', 'Work phone'],
     ['Language', 'Language'], ['TranslatorNeeded', 'Translator needed?']];
 let fam = null, famFor = null, famDirty = false, famLoadSeq = 0, famHouseholds = null;
+// The form was filled in from our records (nothing saved yet); Update Student saves it.
+let famSuggested = false, famSuggestedRisk = false;
 
 function famStatus(text, cls) {
     const el = document.getElementById('famStatus');
@@ -1172,7 +1174,7 @@ function showFamilyNew() {
 
 async function loadFamily(studentId) {
     const seq = ++famLoadSeq;
-    fam = null; famFor = studentId; famDirty = false;
+    fam = null; famFor = studentId; famDirty = false; famSuggested = false; famSuggestedRisk = false;
     document.getElementById('famNewNote').style.display = 'none';
     document.getElementById('famBody').style.display = '';
     famStatus('Loading\u2026');
@@ -1190,7 +1192,15 @@ async function loadFamily(studentId) {
         fam = d;
         renderFamily();
         famEnable(true);
-        famStatus(fam.guardians.length ? '' : 'No parent or guardian on file yet. Add one, or run \u201cSet up family records\u201d.', fam.guardians.length ? '' : 'warn');
+        const sg = fam.suggested || {};
+        const notes = [];
+        if (famSuggested) notes.push('Filled in from ' + [sg.guardians && !fam.guardians.length ? sg.familySource : '', sg.risk && !fam.risk ? (sg.riskSources || []).join(' and ') : '']
+            .filter(Boolean).join('; answers from ') + '. Not saved yet: check it, then press Update Student to keep it.');
+        if (sg.familyCheck && !fam.guardians.length) notes.push(sg.familyCheck);
+        if (sg.joinHouseholdId && !fam.guardians.length) notes.push('A brother or sister is already here with the same parent. Choose their family below and press \u201cUse that family\u201d instead of saving a second copy.');
+        if (fam.suggestError) notes.push('Could not read the application/interview to fill this in: ' + fam.suggestError);
+        if (!notes.length && !fam.guardians.length) notes.push('No parent or guardian found in our records. Add one here.');
+        famStatus(notes.join(' '), notes.length ? (fam.suggestError || sg.familyCheck ? 'err' : 'warn') : '');
     } catch (e) {
         if (seq !== famLoadSeq) return;
         fam = null;
@@ -1245,8 +1255,13 @@ function removeGuardian(btn) {
 }
 
 function renderFamily() {
-    renderGuardians(fam.guardians || []);
-    const hh = fam.household || {};
+    const sg = fam.suggested || {};
+    famSuggested = false; famSuggestedRisk = false;
+    // Nothing saved yet: show what our records say, marked as unsaved.
+    const useSgFamily = !(fam.guardians || []).length && (sg.guardians || []).length;
+    renderGuardians(useSgFamily ? sg.guardians : (fam.guardians || []));
+    const hh = (useSgFamily && !fam.household ? sg.household : fam.household) || (useSgFamily ? sg.household : null) || {};
+    if (useSgFamily) famSuggested = true;
     document.querySelectorAll('#famBody [data-hh]').forEach(inp => { inp.value = hh[inp.getAttribute('data-hh')] || ''; });
     const sib = fam.siblings || [];
     document.getElementById('famShared').textContent = sib.length
@@ -1258,17 +1273,22 @@ function renderFamily() {
     sel.innerHTML = '<option value="">Choose their family\u2026</option>' + (famHouseholds || [])
         .filter(h => String(h.id) !== mine)
         .map(h => '<option value="' + escapeHtml(h.id) + '">' + escapeHtml((h.guardian || 'No parent named') + ' \u2014 ' + h.children) + '</option>').join('');
+    if (useSgFamily && sg.joinHouseholdId) sel.value = String(sg.joinHouseholdId);
 
     // Application & priority answers
     const meta = fam.riskMeta;
+    const useSgRisk = !fam.risk && sg.risk;
+    if (useSgRisk) { famSuggested = true; famSuggestedRisk = true; }
+    const SRC = { application: 'From the family\u2019s pre-enrollment application', records: 'From our records (the application, enrollment record and Parent Interview)', staff: 'Entered by staff' };
     document.getElementById('riskMeta').textContent = meta
-        ? (meta.source === 'application'
-            ? 'From the family\u2019s pre-enrollment application' + (meta.appliedAt ? ' of ' + meta.appliedAt : '') + '.'
-            : 'Entered by staff.')
+        ? (SRC[meta.source] || 'Saved') + (meta.source === 'application' && meta.appliedAt ? ' of ' + meta.appliedAt : '') + '.'
           + (meta.updatedBy ? ' Last changed by ' + meta.updatedBy + (meta.updatedAt ? ' on ' + meta.updatedAt : '') + '.' : '')
-          + ' Correct anything the family told us differently at the interview.'
-        : 'No application answers on file for this child. Fill them in from the family, or run \u201cSet up family records\u201d.';
-    const risk = fam.risk || {};
+          + ' Correct anything the family told us differently.'
+        : useSgRisk
+            ? 'Filled in from ' + (sg.riskSources || []).join(' and ') + ', the same answers the Weighted Eligibility form uses. '
+              + 'Not saved yet: press Update Student to keep them. A dash means our records do not say.'
+            : 'Nothing about these questions is in this child\u2019s application, enrollment record or Parent Interview. Ask the family and fill them in.';
+    const risk = (useSgRisk ? sg.risk : fam.risk) || {};
     document.getElementById('riskGrid').innerHTML = (fam.questions || []).map(q => {
         const cur = risk[q.col] || '';
         const opts = q.options.slice();
@@ -1290,13 +1310,15 @@ function collectFamily() {
 
 /* Save the family for the child on screen, if it changed. Returns { ok, skipped, error }. */
 async function saveFamilyIfDirty(studentId) {
-    if (!famDirty) return { ok: true, skipped: true };
+    if (!famDirty && !famSuggested) return { ok: true, skipped: true };
     if (!fam || String(famFor) !== String(studentId)) return { ok: false, error: 'the family details belong to another child; reopen this child' };
+    const body = collectFamily();
+    if (famSuggestedRisk) { body.riskSource = 'records'; body.applicationId = (fam.suggested || {}).applicationId || 0; }
     try {
-        const res = await apiFetch('/api/family/' + encodeURIComponent(studentId), { method: 'PUT', body: JSON.stringify(collectFamily()) });
+        const res = await apiFetch('/api/family/' + encodeURIComponent(studentId), { method: 'PUT', body: JSON.stringify(body) });
         const d = await res.json().catch(() => ({}));
         if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
-        famDirty = false;
+        famDirty = false; famSuggested = false; famSuggestedRisk = false;
         famHouseholds = null;            // a new family may have been created; refresh the link list
         return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }

@@ -2459,6 +2459,114 @@ function childRecordsForSeed(studentId) {
     return { enroll, intake, interview };
 }
 
+/* ── The family's answers as our records already hold them ──────────────────────────
+   The family record's risk answers (ChildRiskFactors) are first filled from exactly the
+   sources the Weighted Eligibility form and score use: the pre-enrollment application,
+   then the enrollment row, then the Parent Interview. So a child enrolled before the
+   online application still gets the answers the interview gave. One criterion per
+   answer column; read through the SAME from() rules, so the family record and the filed
+   form can never disagree about what our records say. A blank stays blank ("not
+   recorded" is not "No"); only the form's own printing turns blanks into No. */
+const RISK_COL_CRITERION = {
+    Homeless: 'Experiencing homelessness', FosterAdopted: 'Youth in Care (foster) or adopted',
+    EarlyIntervention: 'Enrolled in Early Intervention with an identified delay', IEP: 'Has an IEP',
+    ScreeningDelayNoEi: 'Screening indicated a delay but no current Early Intervention referral',
+    LowBirthWeight: 'Low birth weight or failure to thrive', IncomeBelow50Fpl: 'Family income at or below 50% of the federal poverty level',
+    BrightpointSubsidy: 'Receiving Brightpoint childcare subsidy', ParentEll: 'Parent or caregiver is an English language learner',
+    NonEnglishHome: 'Primary language in the home is not English', BornOutsideUS: 'Child or parent born outside the United States',
+    TeenParent: 'Teen parent', NoHSDiploma: 'Parent without a high school diploma', ParentIncarcerated: 'Parent incarcerated',
+    ActiveMilitary: 'Active military family', CaregiverOther: 'Child cared for by someone other than a parent',
+    AbuseHistory: 'Abuse or domestic violence history', MentalIllness: 'Mental illness in the home',
+    DcfsInvolvement: 'DCFS involvement', SubstanceAbuse: 'Substance abuse in the home', FamilyDeath: 'Death in the immediate family'
+};
+Object.keys(RISK_COL_CRITERION).forEach(col => {
+    if (!SEEDED_WEIGHTED_CRITERIA.some(c => c.label === RISK_COL_CRITERION[col])) {
+        console.error('[FAMILY] no weighted criterion labelled "' + RISK_COL_CRITERION[col] + '" for ' + col + '; that answer will not prefill');
+    }
+});
+function riskAnswersFromRecords(intake, enroll, interview) {
+    const i = intake || {}, e = enroll || {}, v = interview || {};
+    const out = {};
+    Object.keys(RISK_COL_CRITERION).forEach(col => {
+        const c = SEEDED_WEIGHTED_CRITERIA.find(x => x.label === RISK_COL_CRITERION[col]);
+        let a = '';
+        if (c) { try { a = seededYesNoOrBlank(c.from(i, e, v)); } catch (err) { a = ''; } }
+        out[col] = a;
+    });
+    // Two columns are not plain Yes/No criteria.
+    const ls = String(i.LivingSituation || '').trim().toLowerCase();
+    out.LivingSituation = (ls.indexOf('single') === 0 || v.householdStructure === 'singleParent') ? 'Single Parent'
+        : (ls.indexOf('both') === 0 || v.householdStructure === 'bothParents') ? 'Both Parents' : '';
+    out.PriorEarlyLearning = seededYesNoOrBlank(i.PriorEarlyLearning);   // the criterion is inverted; the answer is not
+    return out;
+}
+
+/* The application, enrollment and interview fields the weighted score reads, for many
+   children at once (one query per 40 children, so the payload stays well inside one
+   read). Returns { ok, map: { id: { intake, enroll, interview, applicationId } } }. */
+const WEIGHTED_ICOLS = ['Homeless', 'FosterAdopted', 'IEP', 'EarlyIntervention', 'AbuseHistory', 'MentalIllness',
+    'DcfsInvolvement', 'SubstanceAbuse', 'CaregiverOther', 'FamilyDeath', 'LowBirthWeight', 'ParentIncarcerated',
+    'TeenParent', 'NoHSDiploma', 'BornOutsideUS', 'NonEnglishHome', 'ActiveMilitary', 'LivingSituation',
+    'HouseholdIncome', 'HouseholdSize', 'PublicBenefits', 'City', 'BrightpointSubsidy', 'PriorEarlyLearning',
+    'ScreeningDelayNoEi', 'ParentEll', 'IncomeBelow50Fpl'];
+function weightedSourceSql(whereSql) {
+    const pcols = WEIGHTED_ICOLS.map(c => `ISNULL(CAST(p.${c} AS NVARCHAR(200)),'') AS i_${c}`).join(',');
+    const nameMatch = `LOWER(LTRIM(RTRIM(p.ChildName)))=LOWER(LTRIM(RTRIM(e.First_Name+' '+e.Last_Name)))`;
+    return `SELECT e.Id, ISNULL(e.Category,'') AS Category, ISNULL(e.IEP,'') AS IEP, ISNULL(e.Military,'') AS Military,
+                    ISNULL(e.HouseholdIncome,'') AS HouseholdIncome, ISNULL(CAST(e.HouseholdSize AS NVARCHAR),'') AS HouseholdSize,
+                    ISNULL(e.PublicBenefits,'') AS PublicBenefits, ISNULL(e.City_Town,'') AS City_Town,
+                    ISNULL(e.HomeLanguage,'') AS HomeLanguage,
+                    i.*, pv.*
+             FROM rptMasterEnrollment e
+             OUTER APPLY (
+                 SELECT TOP 1 ${piInterviewScoreCols()} FROM ParentInterviews pi
+                 WHERE pi.StudentId = e.Id ORDER BY ${PI_INTERVIEW_ORDER}
+             ) pv
+             OUTER APPLY (
+                 SELECT TOP 1 m.* FROM (
+                     SELECT 1 AS pri, p.Id AS PId, ${pcols} FROM PreEnrollment p WHERE p.Id = e.PreEnrollmentId
+                     UNION ALL
+                     SELECT 2 AS pri, p.Id AS PId, ${pcols} FROM PreEnrollment p
+                         WHERE ${nameMatch} AND TRY_CONVERT(date,p.ChildBirthDate)=TRY_CONVERT(date,e.Birth_date)
+                     UNION ALL
+                     SELECT 3 AS pri, p.Id AS PId, ${pcols} FROM PreEnrollment p WHERE ${nameMatch}
+                 ) m ORDER BY m.pri, m.PId DESC
+             ) i
+             WHERE ${whereSql}`;
+}
+function weightedSourcesFromRow(row) {
+    const hasIntake = row.PId != null && String(row.PId).trim() !== '';
+    const intake = {};
+    if (hasIntake) WEIGHTED_ICOLS.forEach(c => { intake[c] = row['i_' + c]; });
+    const enroll = { Category: row.Category, IEP: row.IEP, Military: row.Military, HouseholdIncome: row.HouseholdIncome,
+        HouseholdSize: row.HouseholdSize, PublicBenefits: row.PublicBenefits, City_Town: row.City_Town, HomeLanguage: row.HomeLanguage };
+    const interview = interviewFromRow(row);
+    const hasInterview = PI_INTERVIEW_SCORE_KEYS.some(k => interview[k]) || !!interview.publicPrograms;
+    return { intake, enroll, interview, hasIntake, hasInterview, applicationId: hasIntake ? parseInt(row.PId, 10) || 0 : 0 };
+}
+/* What the family record's risk answers would be, from our records, per child:
+   { id: { answers: {col: 'Yes'|'No'|...|''}, sources: ['the application', ...], applicationId } }.
+   Throws on a failed read (the callers say so rather than show blanks). */
+function suggestRiskAnswers(studentIds) {
+    const ids = Array.from(new Set((studentIds || []).map(n => parseInt(n, 10)).filter(n => n > 0)));
+    const out = {};
+    for (let k = 0; k < ids.length; k += 40) {
+        const part = ids.slice(k, k + 40);
+        const r = runSQLRows(weightedSourceSql(`e.Id IN (${part.join(',')})`), parentInterviewEnsureSQL() + 'GO\n');
+        if (!r.ok) throw new Error('Could not read the application and interview answers: ' + r.error);
+        r.rows.forEach(row => {
+            const s = weightedSourcesFromRow(row);
+            const answers = riskAnswersFromRecords(s.intake, s.enroll, s.interview);
+            const sources = [];
+            if (s.hasIntake) sources.push('the pre-enrollment application');
+            if (s.hasInterview) sources.push('the Parent Interview');
+            if (Object.keys(answers).some(c => answers[c]) && !sources.length) sources.push('the enrollment record');
+            out[String(row.Id)] = { answers, sources, applicationId: s.applicationId };
+        });
+    }
+    return out;
+}
+
 /* The total printed on a filed Weighted Eligibility form, or null when it cannot be
    read (missing file, a scan with no text layer, or no recognisable total line). The
    generated forms print "Total weighted points: N" (pdf-form.js drawScoreBanner).
@@ -5435,7 +5543,8 @@ const history = EH({ runSQL, runSQLRows, esc });
    pi-enrollment-sheet.js. The blank template is committed in Internal/templates/. */
 /* Families: parents/guardians, the household address and the risk answers, held once per
    family and read by everything that needs them. See family-data.js. */
-const family = require('./family-data.js')({ runSQL, runSQLRows, esc, parseLooseDate: EH.parseLooseDate, PI_INTERVIEW_ORDER });
+const family = require('./family-data.js')({ runSQL, runSQLRows, esc, parseLooseDate: EH.parseLooseDate, PI_INTERVIEW_ORDER,
+    suggestRiskAnswers });
 
 const piEnrollmentSheet = require('./pi-enrollment-sheet.js')({
     runSQL, runSQLRows, esc, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER, family,
@@ -11630,35 +11739,9 @@ ELSE
        low one that only looks real. One query for every child, not two per child. */
     if (req.method === 'GET' && url === '/api/weighted-eligibility-scores') {
         if (!checkClassroomAuth(req, res)) return;
-        const ICOLS = ['Homeless', 'FosterAdopted', 'IEP', 'EarlyIntervention', 'AbuseHistory', 'MentalIllness',
-            'DcfsInvolvement', 'SubstanceAbuse', 'CaregiverOther', 'FamilyDeath', 'LowBirthWeight', 'ParentIncarcerated',
-            'TeenParent', 'NoHSDiploma', 'BornOutsideUS', 'NonEnglishHome', 'ActiveMilitary', 'LivingSituation',
-            'HouseholdIncome', 'HouseholdSize', 'PublicBenefits', 'City', 'BrightpointSubsidy', 'PriorEarlyLearning',
-            'ScreeningDelayNoEi', 'ParentEll', 'IncomeBelow50Fpl'];
-        const pcols = ICOLS.map(c => `ISNULL(CAST(p.${c} AS NVARCHAR(200)),'') AS i_${c}`).join(',');
-        const nameMatch = `LOWER(LTRIM(RTRIM(p.ChildName)))=LOWER(LTRIM(RTRIM(e.First_Name+' '+e.Last_Name)))`;
-        const r = runSQLRows(
-            `SELECT e.Id, ISNULL(e.Category,'') AS Category, ISNULL(e.IEP,'') AS IEP, ISNULL(e.Military,'') AS Military,
-                    ISNULL(e.HouseholdIncome,'') AS HouseholdIncome, ISNULL(CAST(e.HouseholdSize AS NVARCHAR),'') AS HouseholdSize,
-                    ISNULL(e.PublicBenefits,'') AS PublicBenefits, ISNULL(e.City_Town,'') AS City_Town,
-                    ISNULL(e.HomeLanguage,'') AS HomeLanguage,
-                    i.*, pv.*
-             FROM rptMasterEnrollment e
-             OUTER APPLY (
-                 SELECT TOP 1 ${piInterviewScoreCols()} FROM ParentInterviews pi
-                 WHERE pi.StudentId = e.Id ORDER BY ${PI_INTERVIEW_ORDER}
-             ) pv
-             OUTER APPLY (
-                 SELECT TOP 1 m.* FROM (
-                     SELECT 1 AS pri, p.Id AS PId, ${pcols} FROM PreEnrollment p WHERE p.Id = e.PreEnrollmentId
-                     UNION ALL
-                     SELECT 2 AS pri, p.Id AS PId, ${pcols} FROM PreEnrollment p
-                         WHERE ${nameMatch} AND TRY_CONVERT(date,p.ChildBirthDate)=TRY_CONVERT(date,e.Birth_date)
-                     UNION ALL
-                     SELECT 3 AS pri, p.Id AS PId, ${pcols} FROM PreEnrollment p WHERE ${nameMatch}
-                 ) m ORDER BY m.pri, m.PId DESC
-             ) i
-             WHERE e.Active='Yes' OR e.Active='YES'`, parentInterviewEnsureSQL() + 'GO\n');
+        // The query is shared with the family record's answer prefill (weightedSourceSql),
+        // so the score and the family record read the same records the same way.
+        const r = runSQLRows(weightedSourceSql(`e.Active='Yes' OR e.Active='YES'`), parentInterviewEnsureSQL() + 'GO\n');
         if (!r.ok) return sendJSON(res, 500, { error: 'Could not read the eligibility data: ' + r.error });
 
         /* The child's filed Weighted Eligibility form is the score of record: it was
@@ -11691,15 +11774,13 @@ ELSE
             const inside = full && full.toLowerCase().startsWith((path.resolve(root) + path.sep).toLowerCase());
             const fromForm = inside ? weightedScoreFromForm(full) : null;
             const fr = famRisk[id];
-            const hasIntake = (row.PId != null && String(row.PId).trim() !== '') || !!fr;
-            const intake = {};
-            if (row.PId != null && String(row.PId).trim() !== '') ICOLS.forEach(c => { intake[c] = row['i_' + c]; });
+            const src = weightedSourcesFromRow(row);
+            const hasIntake = src.hasIntake || !!fr;
+            const intake = src.intake;
             if (fr) family.RISK_COLS.forEach(c => { if (fr[c]) intake[c] = fr[c]; });
-            const enroll = { Category: row.Category, IEP: row.IEP, Military: row.Military, HouseholdIncome: row.HouseholdIncome,
-                HouseholdSize: row.HouseholdSize, PublicBenefits: row.PublicBenefits, City_Town: row.City_Town,
-                HomeLanguage: row.HomeLanguage };
-            const interview = interviewFromRow(row);
-            const hasInterview = PI_INTERVIEW_SCORE_KEYS.some(k => interview[k]) || !!interview.publicPrograms;
+            const enroll = src.enroll;
+            const interview = src.interview;
+            const hasInterview = src.hasInterview;
             /* What the records support today: pre-enrollment, then enrollment, then the
                Parent Interview, exactly as a rebuilt form would score. Shown beside the
                filed total so staff can see where rebuilding would change it. */

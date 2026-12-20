@@ -179,7 +179,7 @@ function matchApplication(child, apps, parseDate) {
     return null;
 }
 
-module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDate, PI_INTERVIEW_ORDER }) {
+module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDate, PI_INTERVIEW_ORDER, suggestRiskAnswers }) {
     const parseDate = s => parseLooseDate(s) || '';
     const txt = v => { const t = clean(v); return t ? esc(t) : 'NULL'; };
     let ensured = false;
@@ -226,6 +226,7 @@ module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDa
         if (!(id > 0)) return { status: 400, error: 'Which child?' };
         try {
             const kid = rows(`SELECT Id, ISNULL(First_Name,'') AS First_Name, ISNULL(Last_Name,'') AS Last_Name,
+                                     ISNULL(Birth_date,'') AS Birth_date,
                                      ISNULL(HouseholdId,0) AS HouseholdId, ISNULL(PreEnrollmentId,0) AS PreEnrollmentId
                               FROM rptMasterEnrollment WHERE Id=${id}`, 'the child')[0];
             if (!kid) return { status: 404, error: 'No child with that id.' };
@@ -244,8 +245,16 @@ module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDa
                 }
             }
             const risk = riskRows([id])[0] || null;
+            /* Nothing saved yet: offer what our records already say, so the form opens filled
+               in rather than blank. Shown as unsaved; Update Student keeps it. A failure
+               here is reported beside the form, never as an empty family. */
+            let suggested = null, suggestError = '';
+            if (!household || !guardians.length || !risk) {
+                try { suggested = suggestFor(kid, { wantFamily: !household || !guardians.length, wantRisk: !risk }); }
+                catch (err) { suggestError = err.message; }
+            }
             return {
-                ok: true, studentId: id, household, guardians,
+                ok: true, studentId: id, household, guardians, suggested, suggestError,
                 siblings: siblings.map(s => ({ id: s.Id, name: (clean(s.First_Name) + ' ' + clean(s.Last_Name)).trim(), active: /^yes$/i.test(clean(s.Active)) })),
                 risk: risk ? pick(risk, RISK_COLS) : null,
                 riskMeta: risk ? { source: risk.Source, appliedAt: risk.AppliedAt, applicationId: parseInt(risk.SourceApplicationId, 10) || 0,
@@ -255,6 +264,46 @@ module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDa
         } catch (err) { return { status: 500, error: err.message }; }
     }
     const pick = (o, keys) => { const out = {}; keys.forEach(k => { out[k] = clean(o[k]); }); return out; };
+
+    /* What our records say about one child's family, for a form that has nothing saved:
+         guardians + address  from the Parent Interview (staff-confirmed), else the matched
+                              application (with how it matched, so a loose match can be checked)
+         joinHouseholdId      a family already here with the same parent email/phone (a sibling)
+         risk                 the answers the Weighted Eligibility form is built from
+                              (application, enrollment row, Parent Interview) */
+    function suggestFor(kid, want) {
+        const id = parseInt(kid.Id, 10);
+        const out = {};
+        if (want.wantFamily) {
+            const iv = interviewGuardians([id])[String(id)];
+            let app = null, tier = 0;
+            if (!iv) {
+                const apps = rows(`SELECT Id, ISNULL(ChildName,'') AS ChildName, ISNULL(ChildBirthDate,'') AS ChildBirthDate FROM PreEnrollment`, 'the applications');
+                const m = matchApplication(kid, apps, parseDate);
+                if (m) { app = applicationsFull([m.app.Id])[0] || null; tier = m.tier; }
+            }
+            const g = iv ? iv.guardians : (app ? [guardianFromApp(app)].filter(x => x.FirstName || x.LastName) : []);
+            if (g.length) {
+                out.guardians = g.map(x => { const o = {}; GUARDIAN_COLS.forEach(([c]) => { o[c] = clean(x[c]); }); o.Source = x.Source; return o; });
+                out.household = iv && (iv.household.Address || iv.household.City) ? iv.household : (app ? householdFromApp(app) : null);
+                out.familySource = iv ? 'the Parent Interview' : 'the pre-enrollment application';
+                if (app && tier >= 3) out.familyCheck = 'The application was matched to this child loosely (' + TIER_LABEL[tier]
+                    + ': "' + clean(app.ChildName) + '"). Check it is this child\u2019s family before saving.';
+                const key = contactKey(g[0]);
+                const hid = key ? householdByContact(key) : 0;
+                if (hid && hid !== (parseInt(kid.HouseholdId, 10) || 0)) out.joinHouseholdId = hid;
+            }
+        }
+        if (want.wantRisk && typeof suggestRiskAnswers === 'function') {
+            const s = suggestRiskAnswers([id])[String(id)];
+            if (s && RISK_COLS.some(c => s.answers[c])) {
+                out.risk = pick(s.answers, RISK_COLS);
+                out.riskSources = s.sources;
+                out.applicationId = s.applicationId || 0;
+            }
+        }
+        return Object.keys(out).length ? out : null;
+    }
 
     /* Households to offer when linking siblings: each with its first guardian and children. */
     function households() {
@@ -361,6 +410,9 @@ module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDa
         HOUSEHOLD_COLS.forEach(([c, n]) => { hh[c] = clean(hhIn[c]).slice(0, n); });
         const hhAny = HOUSEHOLD_COLS.some(([c]) => hh[c]);
 
+        // Where the first saved answers came from, when the form was opened filled in from our records.
+        const riskSource = /^(records|staff)$/.test(clean(body.riskSource)) ? clean(body.riskSource) : 'staff';
+        const riskAppId = parseInt(body.applicationId, 10) || 0;
         let risk = null;
         if (body.risk && typeof body.risk === 'object') {
             let current = {};
@@ -422,7 +474,7 @@ BEGIN
             sql += `IF EXISTS (SELECT 1 FROM dbo.ChildRiskFactors WHERE StudentId=${id})
     UPDATE dbo.ChildRiskFactors SET ${RISK_COLS.map(c => `${c}=${txt(risk[c])}`).join(',')}, UpdatedAt=SYSDATETIME(), UpdatedBy=${who} WHERE StudentId=${id};
 ${any ? `ELSE
-    INSERT INTO dbo.ChildRiskFactors (StudentId,${RISK_COLS.join(',')},Source,UpdatedBy) VALUES (${id},${RISK_COLS.map(c => txt(risk[c])).join(',')},N'staff',${who});
+    INSERT INTO dbo.ChildRiskFactors (StudentId,${RISK_COLS.join(',')},SourceApplicationId,Source,UpdatedBy) VALUES (${id},${RISK_COLS.map(c => txt(risk[c])).join(',')},${riskAppId || 'NULL'},N'${riskSource}',${who});
 ` : ''}`;
         }
         sql += `COMMIT;
@@ -526,7 +578,7 @@ END
             if (ch.risk) {
                 sql += `IF NOT EXISTS (SELECT 1 FROM dbo.ChildRiskFactors WHERE StudentId=${parseInt(ch.id, 10)})
     INSERT INTO dbo.ChildRiskFactors (StudentId,${RISK_COLS.join(',')},SourceApplicationId,AppliedAt,Source,UpdatedBy)
-    VALUES (${parseInt(ch.id, 10)},${RISK_COLS.map(c => txt(ch.risk[c])).join(',')},${parseInt(ch.risk.applicationId, 10) || 'NULL'},${txt(ch.risk.appliedAt)},N'application',${who});
+    VALUES (${parseInt(ch.id, 10)},${RISK_COLS.map(c => txt(ch.risk[c])).join(',')},${parseInt(ch.risk.applicationId, 10) || 'NULL'},${txt(ch.risk.appliedAt)},${txt(ch.risk.source || 'application')},${who});
 `;
             }
         });
@@ -634,6 +686,9 @@ SELECT 'FAMILY_GROUP=' + CAST(@h AS VARCHAR(12));`;
             kids.forEach(k => { matches[String(k.Id)] = matchApplication(k, apps, parseDate); });
             const full = {};
             applicationsFull(Object.values(matches).filter(Boolean).map(m => m.app.Id)).forEach(a => { full[String(a.Id)] = a; });
+            // The answers exactly as the Weighted Eligibility form reads them: application,
+            // enrollment row and Parent Interview together.
+            const recRisk = typeof suggestRiskAnswers === 'function' ? suggestRiskAnswers(kids.map(k => k.Id)) : {};
             // Existing households' contact keys, so a sibling already set up is joined, not duplicated.
             const known = {};
             rows(`SELECT g.HouseholdId, ISNULL(g.Email,'') AS Email, ISNULL(g.Phone,'') AS Phone FROM dbo.Guardians g`, 'the guardians')
@@ -655,10 +710,22 @@ SELECT 'FAMILY_GROUP=' + CAST(@h AS VARCHAR(12));`;
                     application: app ? { id: app.Id, tier: m.tier, how: TIER_LABEL[m.tier], childName: clean(app.ChildName),
                         birthDate: clean(app.ChildBirthDate), parent: fullName(appGuardian), submittedAt: clean(app.SubmittedAt) } : null,
                     guardianSource: iv ? 'parent interview' : (appHasName ? 'application' : ''),
-                    // The interview is keyed to the child, so it is always certain; the application only at tiers 1-2.
-                    needsConfirm: !!app && !certain,
+                    /* The interview is keyed to the child, so it is always certain; parents taken from
+                       an application only at tiers 1-2. The answers follow the Weighted Eligibility
+                       form's own matching, which the program already relies on, so they need no
+                       separate confirmation. */
+                    needsConfirm: !!app && !certain && !iv && appHasName,
                     _guardians: proposed, _ivGuardians: iv ? iv.guardians : [], _household: addr, _ivHousehold: iv ? iv.household : null,
-                    _risk: app ? riskFromApp(app) : null,
+                    _risk: (() => {
+                        const s = recRisk[String(k.Id)];
+                        if (s && RISK_COLS.some(c => s.answers[c])) {
+                            const r = { applicationId: s.applicationId || 0, appliedAt: app ? clean(app.SubmittedAt).slice(0, 10) : '', source: 'records' };
+                            RISK_COLS.forEach(c => { r[c] = s.answers[c] || ''; });
+                            return r;
+                        }
+                        return app ? riskFromApp(app) : null;
+                    })(),
+                    riskSources: (recRisk[String(k.Id)] || {}).sources || [],
                     _key: contactKey(proposed[0] || {}) || (app ? 'app:' + app.Id : 'child:' + k.Id)
                 };
             });
@@ -674,7 +741,7 @@ SELECT 'FAMILY_GROUP=' + CAST(@h AS VARCHAR(12));`;
                 const riskWork = !c.hasRisk && !!c._risk;
                 c.action = c.householdId && c.hasRisk ? 'already done'
                     : (!parentWork && !riskWork) ? (c.householdId ? 'already done' : 'nothing found')
-                    : [parentWork ? (existing ? 'join a sibling\u2019s family' : 'add parents') : '', riskWork ? 'add application answers' : '']
+                    : [parentWork ? (existing ? 'join a sibling\u2019s family' : 'add parents') : '', riskWork ? 'add answers' : '']
                         .filter(Boolean).join(' + ');
                 c.proposedParents = c._guardians.map(fullName).join(', ');
             });
@@ -698,7 +765,7 @@ SELECT 'FAMILY_GROUP=' + CAST(@h AS VARCHAR(12));`;
             const useApp = !c.needsConfirm || confirmed.has(String(c.id));
             c._useGuardians = c._ivGuardians.length ? c._ivGuardians : (useApp ? c._guardians : []);
             c._useHousehold = c._ivHousehold && (c._ivHousehold.Address || c._ivHousehold.City) ? c._ivHousehold : (useApp ? c._household : null);
-            c._useRisk = useApp && !c.hasRisk ? c._risk : null;
+            c._useRisk = !c.hasRisk ? c._risk : null;
         });
         const groups = {};
         p.children.forEach(c => {
@@ -726,7 +793,7 @@ SELECT 'FAMILY_GROUP=' + CAST(@h AS VARCHAR(12));`;
                     const r = runSQL(`SET NOCOUNT ON;
 IF NOT EXISTS (SELECT 1 FROM dbo.ChildRiskFactors WHERE StudentId=${parseInt(ch.id, 10)})
     INSERT INTO dbo.ChildRiskFactors (StudentId,${RISK_COLS.join(',')},SourceApplicationId,AppliedAt,Source,UpdatedBy)
-    VALUES (${parseInt(ch.id, 10)},${RISK_COLS.map(c => txt(ch.risk[c])).join(',')},${parseInt(ch.risk.applicationId, 10) || 'NULL'},${txt(ch.risk.appliedAt)},N'application',${esc(clean(by || 'backfill').slice(0, 100))});
+    VALUES (${parseInt(ch.id, 10)},${RISK_COLS.map(c => txt(ch.risk[c])).join(',')},${parseInt(ch.risk.applicationId, 10) || 'NULL'},${txt(ch.risk.appliedAt)},${txt(ch.risk.source || 'application')},${esc(clean(by || 'backfill').slice(0, 100))});
 SELECT 'RISK_OK=1';`);
                     if (r.ok && !r.sqlError && /RISK_OK=1/.test(r.data || '')) done.riskRows++;
                     else done.errors.push('Child ' + ch.id + ': ' + (r.error || r.sqlError || 'not confirmed'));
