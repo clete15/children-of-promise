@@ -319,6 +319,14 @@ module.exports = function makePiEnrollmentSheet(deps) {
             map[String(x.Id)] = clean(x.InterviewParent) ? { name: clean(x.InterviewParent), source: 'the Parent Interview' }
                 : app ? { name: app, source: 'the pre-enrollment application' } : { name: '', source: '' };
         });
+        // The family record comes first: it is the parent's name staff maintain on the
+        // Enrolled Students form. A failed read is an error, not a quietly shorter list.
+        if (deps.family) {
+            let fn;
+            try { fn = deps.family.guardianNames(ids); }
+            catch (e) { return { ok: false, error: e.message }; }
+            Object.keys(fn).forEach(id => { if (fn[id]) map[id] = { name: fn[id], source: 'the family record' }; });
+        }
         // Last resort, and optional: the name typed on the permission slip.
         const missing = ids.filter(id => !(map[String(id)] && map[String(id)].name));
         if (missing.length) {

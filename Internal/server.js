@@ -2446,7 +2446,12 @@ function childRecordsForSeed(studentId) {
                 ON ${nameMatch}
                 WHERE e.Id=${id} ORDER BY p.Id DESC
         ) matches ORDER BY pri`);
-    const intake = (iq.ok && iq.rows.length) ? iq.rows[0] : {};
+    const intake = (iq.ok && iq.rows.length) ? Object.assign({}, iq.rows[0]) : {};
+    // Risk answers staff have confirmed on the family record replace the application's.
+    try {
+        const fam = family.intakeFor(id);
+        family.RISK_COLS.forEach(c => { if (fam[c]) intake[c] = fam[c]; });
+    } catch (e) { console.error('[SEED] family record not read for ' + id + ': ' + e.message); }
     const vq = runSQLRows(
         `SELECT TOP 1 ${piInterviewScoreCols()} FROM ParentInterviews pi WHERE pi.StudentId=${id} ORDER BY ${PI_INTERVIEW_ORDER}`,
         parentInterviewEnsureSQL() + 'GO\n');
@@ -5428,8 +5433,12 @@ const history = EH({ runSQL, runSQLRows, esc });
 
 /* The monitors' FY27 CB-FCCH Enrollment Spreadsheet, filled in from our records. See
    pi-enrollment-sheet.js. The blank template is committed in Internal/templates/. */
+/* Families: parents/guardians, the household address and the risk answers, held once per
+   family and read by everything that needs them. See family-data.js. */
+const family = require('./family-data.js')({ runSQL, runSQLRows, esc, parseLooseDate: EH.parseLooseDate, PI_INTERVIEW_ORDER });
+
 const piEnrollmentSheet = require('./pi-enrollment-sheet.js')({
-    runSQL, runSQLRows, esc, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER,
+    runSQL, runSQLRows, esc, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER, family,
     templatePath: path.join(__dirname, 'templates', require('./pi-enrollment-sheet.js').TEMPLATE_FILE)
 });
 
@@ -5976,6 +5985,15 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
                 if (newId) {
                     // Start the child's enrollment history from their start date.
                     history.created(newId, d.startDate, actorLabel(req));
+                    /* Enrolled from the waiting list: the family's application becomes the
+                       child's family record (parents, address, risk answers). A sibling
+                       already here with the same parent email or phone is the same family,
+                       so the child joins that household. Before the folder seed, so the
+                       seeded forms read the family record. */
+                    if (!isNaN(preId)) {
+                        const ad = family.adoptApplication(newId, preId, actorLabel(req));
+                        if (!ad.ok) console.warn('[ENROLL] family record not created from application ' + preId + ': ' + ad.error);
+                    }
                     const seeded = seedWeightedEligibilityDoc(newId);
                     if (!seeded.ok) console.warn('[ENROLL] child folder/seed deferred: ' + (seeded.error || 'unknown'));
                 } else {
@@ -6076,10 +6094,25 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
         const r = runSQL(sql);
         if (!r.ok) return sendJSON(res, 500, { error: r.error });
         const line = r.data.trim().split('\n').find(l => /^\s*\d+\s*\|/.test(l));
-        if (!line) return sendJSON(res, 200, { found: false });
-        const v = line.split('|').map(x => x.trim());
-        const rec = { found: true };
-        keys.forEach((k, i) => rec[k] = v[i] || '');
+        let rec = { found: false };
+        if (line) {
+            const v = line.split('|').map(x => x.trim());
+            rec = { found: true };
+            keys.forEach((k, i) => rec[k] = v[i] || '');
+        }
+        /* The family record (parents, address, risk answers staff have confirmed) is laid
+           over the application: it is the maintained copy, and for a child with no
+           application it is the only one. Same keys, so the Parent Interview prefill and
+           every other reader need no change. A failed read falls back to the application
+           alone, loudly, rather than failing the interview. */
+        try {
+            const fam = family.intakeFor(studentId);
+            if (Object.keys(fam).length) {
+                if (!rec.found) { rec = { found: true, MatchType: 'family record' }; keys.forEach(k => { if (rec[k] == null) rec[k] = ''; }); }
+                Object.assign(rec, fam);
+                rec.FamilyRecord = true;
+            }
+        } catch (e) { console.error('[INTAKE] family record not read for ' + studentId + ': ' + e.message); }
         return sendJSON(res, 200, rec);
     }
 
@@ -6097,6 +6130,11 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
         if (!checkClassroomAuth(req, res)) return;
         const studentId = parseInt(url.split('/')[3]);
         if (!studentId) return sendJSON(res, 400, { error: 'Student ID required' });
+        // The family record first: it is the parent's name staff maintain.
+        try {
+            const fn = family.guardianNames([studentId])[String(studentId)];
+            if (fn) return sendJSON(res, 200, { found: true, parentName: fn });
+        } catch (e) { console.error('[PARENT NAME] family record not read for ' + studentId + ': ' + e.message); }
         const sql = `SELECT TOP 1 ISNULL(p.FirstName,'') AS ParentFirst,ISNULL(p.LastName,'') AS ParentLast
             FROM rptMasterEnrollment e INNER JOIN PreEnrollment p ON p.Id = e.PreEnrollmentId WHERE e.Id=${studentId}
             UNION ALL
@@ -6278,9 +6316,10 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
         // Child tables keyed by StudentId. Kept in one list so the count and the
         // force-delete cleanup can never drift apart. PICC form tables come from the
         // shared PI_DOC_FORMS config so a new form type is covered automatically.
+        // (Households and Guardians are the family's, shared with siblings, so they stay.)
         const childTables = ['ISBETracking', 'PermissionSlips', 'ChildSignatures',
             'ChildFiles', 'ChildDocChecklist', 'ScreeningScores', 'ParentInterviews',
-            'ParentCodes', 'PIWeightedEligibility'];
+            'ParentCodes', 'PIWeightedEligibility', 'ChildRiskFactors', 'PiEnrollmentNotes'];
         try {
             Object.values(PI_DOC_FORMS).forEach(cfg => {
                 if (cfg && cfg.table && childTables.indexOf(cfg.table) === -1) childTables.push(cfg.table);
@@ -7973,6 +8012,9 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
                     peKeys.forEach((k, i) => { preEnroll[k] = pv[i] || ''; });
                 }
             }
+            // The family record staff maintain, laid over the application (same keys).
+            try { Object.assign(preEnroll, family.intakeFor(student.Id)); }
+            catch (e) { console.error('[PARENT PORTAL] family record not read for ' + student.Id + ': ' + e.message); }
 
             /* Resolve the child's one Parent Interview. A signed scan wins over any
                electronic draft/record. The parent page uses this source to open the
@@ -10549,6 +10591,52 @@ GO
         return res.end(out.buffer);
     }
 
+    /* ── Families (family-data.js) ─────────────────────────────────────────────────
+       GET  /api/family/:id            the child's household, parents/guardians, siblings, risk answers
+       PUT  /api/family/:id            save them from the Enrolled Students form
+       POST /api/family/:id/link       { householdId } join a sibling's family, or { separate:true }
+       GET  /api/family-households     families to choose from when linking siblings
+       GET  /api/family-backfill       what the one-time setup would write (writes nothing)
+       POST /api/family-backfill       { confirm:[ids] } write it; uncertain matches only if confirmed
+       Centre admin throughout: the risk answers are the most sensitive data the centre holds. */
+    {
+        const fm = url.match(/^\/api\/family\/(\d+)(\/link)?$/);
+        if (fm) {
+            if (!checkAuth(req, res)) return;
+            const sid = parseInt(fm[1], 10);
+            const reply = out => out.error ? sendJSON(res, out.status || 500, { error: out.error }) : sendJSON(res, 200, out);
+            if (req.method === 'GET' && !fm[2]) return reply(family.read(sid));
+            if ((req.method === 'PUT' && !fm[2]) || (req.method === 'POST' && fm[2])) {
+                return readBody(req, (err, d) => {
+                    if (err || !d) return sendJSON(res, 400, { error: 'Invalid JSON' });
+                    const out = fm[2] ? family.link(sid, d, actorLabel(req)) : family.save(sid, d, actorLabel(req));
+                    if (out.error) return sendJSON(res, out.status || 500, { error: out.error });
+                    return sendJSON(res, 200, Object.assign({ success: true }, out));
+                });
+            }
+            return sendJSON(res, 405, { error: 'Method not allowed' });
+        }
+    }
+    if (req.method === 'GET' && url === '/api/family-households') {
+        if (!checkAuth(req, res)) return;
+        const out = family.households();
+        return out.error ? sendJSON(res, out.status || 500, { error: out.error }) : sendJSON(res, 200, out);
+    }
+    if (url === '/api/family-backfill' && (req.method === 'GET' || req.method === 'POST')) {
+        if (!checkAuth(req, res)) return;
+        if (req.method === 'GET') {
+            const out = family.plan();
+            return out.error ? sendJSON(res, out.status || 500, { error: out.error }) : sendJSON(res, 200, out);
+        }
+        return readBody(req, (err, d) => {
+            if (err || !d) return sendJSON(res, 400, { error: 'Invalid JSON' });
+            const out = family.applyPlan(Array.isArray(d.confirm) ? d.confirm : [], actorLabel(req));
+            if (out.error) return sendJSON(res, out.status || 500, { error: out.error });
+            console.log('[FAMILY BACKFILL]', JSON.stringify(out.done));
+            return sendJSON(res, out.ok ? 200 : 500, { success: out.ok, done: out.done, errors: out.errors || [] });
+        });
+    }
+
     /* The "Spreadsheet details" screen behind the PI Enrollment Spreadsheet button: one row
        per child with what the spreadsheet will use from our records and what staff have
        typed over it (exit reason, notes, a corrected first day in PI, an exit date for a
@@ -11588,6 +11676,13 @@ ELSE
         forms.rows.forEach(f => { formByChild[String(parseInt(f.StudentId, 10))] = String(f.RelPath || ''); });
         const root = findDocRoot();
 
+        // Confirmed risk answers on the family record replace the application's.
+        let famRisk = {};
+        try {
+            const m = family.forChildren(r.rows.map(x => x.Id));
+            Object.keys(m).forEach(k => { if (m[k].risk) famRisk[k] = m[k].risk; });
+        } catch (e) { console.error('[SCORES] family risk answers not read: ' + e.message); famRisk = {}; }
+
         const children = r.rows.map(row => {
             const id = String(row.Id);
             const rel = formByChild[id] || '';
@@ -11595,9 +11690,11 @@ ELSE
             // Only read inside the document library, whatever the stored path says.
             const inside = full && full.toLowerCase().startsWith((path.resolve(root) + path.sep).toLowerCase());
             const fromForm = inside ? weightedScoreFromForm(full) : null;
-            const hasIntake = row.PId != null && String(row.PId).trim() !== '';
+            const fr = famRisk[id];
+            const hasIntake = (row.PId != null && String(row.PId).trim() !== '') || !!fr;
             const intake = {};
-            if (hasIntake) ICOLS.forEach(c => { intake[c] = row['i_' + c]; });
+            if (row.PId != null && String(row.PId).trim() !== '') ICOLS.forEach(c => { intake[c] = row['i_' + c]; });
+            if (fr) family.RISK_COLS.forEach(c => { if (fr[c]) intake[c] = fr[c]; });
             const enroll = { Category: row.Category, IEP: row.IEP, Military: row.Military, HouseholdIncome: row.HouseholdIncome,
                 HouseholdSize: row.HouseholdSize, PublicBenefits: row.PublicBenefits, City_Town: row.City_Town,
                 HomeLanguage: row.HomeLanguage };

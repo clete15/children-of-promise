@@ -69,6 +69,49 @@
         /* Read-only Benefits & Eligibility summary values, styled to match the input
            fields on the editable cards: same size, padding and field fill, so the
            read-only summary reads as part of the same form rather than loose text. */
+        /* Parents / Guardians and Application & Priority cards */
+        .fam-title { display:flex;align-items:center;gap:10px;flex-wrap:wrap; }
+        .fam-shared { font-size:0.7rem;font-weight:600;color:var(--sp-muted);text-transform:none;letter-spacing:0; }
+        .fam-mini { padding:4px 10px !important;font-size:0.7rem !important; }
+        .fam-title .fam-mini { margin-left:auto; }
+        .fam-note { font-size:0.74rem;color:var(--sp-muted);line-height:1.45;margin:2px 0 8px; }
+        .fam-g { border:1px solid var(--sp-border);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:var(--sp-surface-2); }
+        .fam-g-head { display:flex;align-items:center;justify-content:space-between;font-size:0.7rem;font-weight:800;
+            text-transform:uppercase;letter-spacing:0.05em;color:var(--sp-text-2);margin-bottom:6px; }
+        .fam-g-head button { background:none;border:none;color:var(--sp-bad-fg,#b91c1c);font:inherit;font-size:0.7rem;cursor:pointer;text-transform:none;letter-spacing:0; }
+        .fam-g-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 10px; }
+        .fam-g-grid .form-group, .fam-addr .form-group { margin:0; }
+        .fam-g-grid label, .fam-addr label { font-size:0.68rem; }
+        .fam-src { font-size:0.64rem;color:var(--sp-muted);margin-top:4px; }
+        .fam-sub { font-size:0.7rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--sp-text-2);margin:10px 0 4px; }
+        .fam-addr { display:grid;grid-template-columns:2fr 1.2fr 0.6fr 0.8fr;gap:6px 10px; }
+        .fam-link { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:0.74rem; }
+        .fam-link label { font-size:0.72rem;font-weight:600;color:var(--sp-text-2); }
+        .fam-link select { max-width:340px;font-size:0.76rem; }
+        .fam-status { font-size:0.72rem;font-weight:600;margin-top:6px;min-height:1em; }
+        .fam-status.warn { color:var(--sp-warn-fg,#92400e); } .fam-status.err { color:var(--sp-bad-fg,#b91c1c); } .fam-status.ok { color:var(--sp-good-fg,#166534); }
+        .risk-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 16px; }
+        .risk-q { display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:0.74rem;color:var(--sp-text);
+            padding:4px 0;border-bottom:1px solid var(--sp-border); }
+        .risk-q select { width:auto;min-width:118px;font-size:0.74rem;padding:3px 6px; }
+        .risk-q.yes span { font-weight:700; }
+        /* Set up family records (one-time backfill review) */
+        .fb-overlay { display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;align-items:center;justify-content:center; }
+        .fb-overlay.open { display:flex; }
+        .fb-modal { background:var(--sp-surface);color:var(--sp-text);border:1px solid var(--sp-border);border-radius:12px;width:96%;max-width:1100px;
+            max-height:90vh;overflow:auto;box-shadow:0 8px 40px rgba(0,0,0,0.3); }
+        .fb-head { display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--sp-border);
+            position:sticky;top:0;background:var(--sp-surface);z-index:2; }
+        .fb-head h3 { margin:0;font-size:1rem; }
+        .fb-head button { background:none;border:none;font-size:1.4rem;cursor:pointer;color:var(--sp-muted); }
+        .fb-body { padding:14px 20px 20px;font-size:0.78rem;line-height:1.5; }
+        .fb-table { width:100%;border-collapse:collapse;margin-top:10px;font-size:0.74rem; }
+        .fb-table th { text-align:left;font-size:0.66rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--sp-text-2);
+            padding:6px;border-bottom:2px solid var(--sp-border); }
+        .fb-table td { padding:6px;border-bottom:1px solid var(--sp-border);vertical-align:top; }
+        .fb-table tr.fb-done td { color:var(--sp-muted); }
+        .fb-table tr.fb-check td { background:var(--sp-accent-soft); }
+        .fb-actions { display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap; }
         .bn-sum-val {
             padding: 6px 9px;
             border: 1px solid var(--sp-border);
@@ -202,6 +245,49 @@
                         </div>
                     </div>
 
+                    <!-- Parents / Guardians. The family record (Households + Guardians), shared by
+                         siblings, so a phone number is changed once for every child in the family.
+                         Read by the Parent Interview prefill, the permission slip, the parent portal
+                         and the PI enrollment spreadsheet. Saved by Update Student. -->
+                    <div class="card" id="famCard" style="grid-column: 1 / -1;">
+                        <div class="card-title fam-title">
+                            <span>Parents / Guardians</span>
+                            <span class="fam-shared" id="famShared"></span>
+                            <button type="button" class="btn btn-secondary fam-mini" onclick="openBackfill()"
+                                    title="One-time setup: build family records for children already enrolled, from their applications and Parent Interviews">Set up family records&hellip;</button>
+                        </div>
+                        <div class="fam-note" id="famNewNote" style="display:none;">Parents and application answers are added once the student is saved. When enrolling from the waiting list they are copied from the family&rsquo;s application automatically.</div>
+                        <div id="famBody">
+                            <div id="famGuardians"></div>
+                            <button type="button" class="btn btn-secondary fam-mini" id="famAddBtn" onclick="addGuardian()">+ Add parent / guardian</button>
+                            <div class="fam-sub">Family address</div>
+                            <div class="fam-addr">
+                                <div class="form-group"><label>Address</label><input type="text" data-hh="Address" maxlength="300"></div>
+                                <div class="form-group"><label>City</label><input type="text" data-hh="City" maxlength="100"></div>
+                                <div class="form-group"><label>State</label><input type="text" data-hh="State" maxlength="40"></div>
+                                <div class="form-group"><label>ZIP</label><input type="text" data-hh="Zip" maxlength="20"></div>
+                            </div>
+                            <div class="fam-link">
+                                <label for="famLinkSel">Sibling of a child already here?</label>
+                                <select id="famLinkSel"><option value="">Choose their family&hellip;</option></select>
+                                <button type="button" class="btn btn-secondary fam-mini" onclick="linkToFamily()">Use that family</button>
+                                <button type="button" class="btn btn-secondary fam-mini" id="famSeparateBtn" onclick="separateFamily()" style="display:none;"
+                                        title="Give this child their own copy of the family details, so they can differ from the siblings'">Separate from siblings</button>
+                            </div>
+                        </div>
+                        <div class="fam-status" id="famStatus" aria-live="polite"></div>
+                    </div>
+
+                    <!-- Application & priority. The family's own answers to the weighted-eligibility
+                         questions (ChildRiskFactors), copied from the pre-enrollment application and
+                         confirmed or corrected here. They prefill the Parent Interview and feed the
+                         weighted score. -->
+                    <div class="card" id="riskCard" style="grid-column: 1 / -1;">
+                        <div class="card-title">Application &amp; Priority Answers</div>
+                        <div class="fam-note" id="riskMeta"></div>
+                        <div class="risk-grid" id="riskGrid"></div>
+                    </div>
+
                     <!-- Enrollment -->
                     <div class="card">
                         <div class="card-title">Enrollment Details</div>
@@ -328,6 +414,17 @@
     </div>
 </div>
 
+<!-- Set up family records: the one-time backfill, reviewed before anything is written -->
+<div class="fb-overlay" id="fbOverlay">
+    <div class="fb-modal">
+        <div class="fb-head">
+            <h3>Set up family records</h3>
+            <button type="button" onclick="closeBackfill()" aria-label="Close">&times;</button>
+        </div>
+        <div class="fb-body" id="fbBody">Loading&hellip;</div>
+    </div>
+</div>
+
 <script src="app.js"></script>
 <script src="/staff/auth.js"></script>
 <script>
@@ -447,6 +544,8 @@ function closeSearchResults() {
 function pickSearchResult(i) {
     const s = searchMatches[i];
     if (!s) return;
+    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;
+    famDirty = false;
     activeRoom = s.RoomNumber;
     activeRoomIndex = Math.max(0, roomList.indexOf(activeRoom));
     buildViewSidebar();
@@ -500,6 +599,8 @@ function buildViewSidebar() {
 }
 
 function setRoomFilter(room) {
+    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;
+    famDirty = false;
     activeRoom = room;
     activeRoomIndex = Math.max(0, roomList.indexOf(room));
     buildViewSidebar();
@@ -539,6 +640,8 @@ function applyFilter() {
 
 function navigate(dir) {
     if (isNewMode) return;
+    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;
+    famDirty = false;
     currentIndex = Math.max(0, Math.min(filtered.length - 1, currentIndex + dir));
     loadRecord(currentIndex);
     updateNavButtons();
@@ -592,6 +695,8 @@ function loadRecord(i) {
     // Benefits, income and pay type are edited right here now (the separate Benefits &
     // Eligibility tab was folded into this page, Nov 2026).
     setBenefitsReadOnly(false, s);
+    // The family record (parents, address, application answers) for this child.
+    loadFamily(s.Id);
 }
 
 /* Kept under its old name because startNewStudent and loadRecord both call it. Benefits
@@ -677,8 +782,10 @@ function calcDaysOld() {
 
 // ── NEW STUDENT ──
 function startNewStudent() {
+    if (famDirty && !confirm('Your unsaved changes to the current child\u2019s parents and answers will be lost. Continue?')) return;
     isNewMode = true;
     clearForm();
+    showFamilyNew();
     setBenefitsReadOnly(false);   // pay type editable, summary hidden while adding
     document.getElementById('viewStudentName').textContent = 'New Student';
     document.getElementById('viewRecordCounter').textContent = '';
@@ -840,7 +947,14 @@ async function updateStudent() {
         });
         const data = await res.json();
         if (data.success) {
-            showNotification('Student updated successfully', 'success');
+            // The parents and application answers save with the student, when they changed.
+            const f = await saveFamilyIfDirty(s.Id);
+            if (f.ok) showNotification(f.skipped ? 'Student updated successfully' : 'Student, parents and answers updated', 'success');
+            else {
+                showNotification('Student updated, but the parents/answers were NOT saved: ' + f.error, 'error');
+                famStatus('Not saved: ' + f.error + '. Your changes are still on screen; press Update Student again.', 'err');
+                return;                       // keep the edits on screen rather than reloading over them
+            }
             await loadStudents();
             buildViewSidebar();
             applyFilter();
@@ -1015,6 +1129,273 @@ function highlightEmptyFields() {
                 el.removeEventListener('change', handler);
             });
         });
+    }
+}
+
+/* ── Family record: Parents / Guardians and Application & Priority ─────────────────
+   Loaded for the child on screen from /api/family/:id; saved by Update Student (only when
+   something here changed). Linking to a sibling's family is its own immediate action. A
+   failed load says so and disables the cards, so a read fault never looks like a family
+   with no parents, and a save can never send a blank family over a real one. */
+const FAM_GCOLS = [['FirstName', 'First name'], ['LastName', 'Last name'], ['Relationship', 'Relationship'],
+    ['Phone', 'Phone'], ['Email', 'Email'], ['Employer', 'Employer'], ['WorkPhone', 'Work phone'],
+    ['Language', 'Language'], ['TranslatorNeeded', 'Translator needed?']];
+let fam = null, famFor = null, famDirty = false, famLoadSeq = 0, famHouseholds = null;
+
+function famStatus(text, cls) {
+    const el = document.getElementById('famStatus');
+    if (el) { el.textContent = text || ''; el.className = 'fam-status' + (cls ? ' ' + cls : ''); }
+}
+function famEnable(on) {
+    document.querySelectorAll('#famCard input, #famCard select, #famCard button:not(.fam-keep), #riskCard select')
+        .forEach(el => { if (!el.closest('.fam-title')) el.disabled = !on; });
+}
+function markFamDirty() {
+    if (!fam) return;
+    famDirty = true;
+    famStatus('Unsaved changes. Press Update Student to save them.', 'warn');
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+    if (e.target && e.target.closest && e.target.closest('#famBody, #riskGrid') && e.target.id !== 'famLinkSel') markFamDirty();
+}));
+window.addEventListener('beforeunload', e => { if (famDirty) { e.preventDefault(); e.returnValue = ''; } });
+
+function showFamilyNew() {
+    fam = null; famFor = null; famDirty = false;
+    document.getElementById('famNewNote').style.display = '';
+    document.getElementById('famBody').style.display = 'none';
+    document.getElementById('famShared').textContent = '';
+    document.getElementById('riskMeta').textContent = 'Added once the student is saved.';
+    document.getElementById('riskGrid').innerHTML = '';
+    famStatus('');
+}
+
+async function loadFamily(studentId) {
+    const seq = ++famLoadSeq;
+    fam = null; famFor = studentId; famDirty = false;
+    document.getElementById('famNewNote').style.display = 'none';
+    document.getElementById('famBody').style.display = '';
+    famStatus('Loading\u2026');
+    famEnable(false);
+    try {
+        const [res, hh] = await Promise.all([
+            apiFetch('/api/family/' + encodeURIComponent(studentId)),
+            famHouseholds ? Promise.resolve(null) : apiFetch('/api/family-households')
+        ]);
+        if (seq !== famLoadSeq) return;                       // another child was opened meanwhile
+        if (res.status === 401 || res.status === 403) throw new Error('a centre administrator sign-in is needed to see the family details');
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
+        if (hh) { const h = await hh.json().catch(() => ({})); famHouseholds = (hh.ok && h.households) ? h.households : []; }
+        fam = d;
+        renderFamily();
+        famEnable(true);
+        famStatus(fam.guardians.length ? '' : 'No parent or guardian on file yet. Add one, or run \u201cSet up family records\u201d.', fam.guardians.length ? '' : 'warn');
+    } catch (e) {
+        if (seq !== famLoadSeq) return;
+        fam = null;
+        document.getElementById('famGuardians').innerHTML = '';
+        document.getElementById('riskGrid').innerHTML = '';
+        document.getElementById('riskMeta').textContent = '';
+        famStatus('Could not load the family details: ' + e.message + '. Nothing here was changed.', 'err');
+    }
+}
+
+function guardianHtml(g, i) {
+    return '<div class="fam-g" data-gid="' + escapeHtml(g.Id || '') + '">'
+        + '<div class="fam-g-head"><span>Parent / Guardian ' + (i + 1) + '</span>'
+        + '<button type="button" onclick="removeGuardian(this)">Remove</button></div>'
+        + '<div class="fam-g-grid">' + FAM_GCOLS.map(([k, label]) => {
+            const v = escapeHtml(g[k] || '');
+            const input = k === 'TranslatorNeeded'
+                ? '<select data-k="' + k + '"><option value=""></option><option' + (g[k] === 'Yes' ? ' selected' : '') + '>Yes</option><option' + (g[k] === 'No' ? ' selected' : '') + '>No</option></select>'
+                : '<input type="' + (k === 'Email' ? 'email' : (/Phone/.test(k) ? 'tel' : 'text')) + '" data-k="' + k + '" value="' + v + '">';
+            return '<div class="form-group"><label>' + label + '</label>' + input + '</div>';
+        }).join('') + '</div>'
+        + (g.Source ? '<div class="fam-src">From the ' + escapeHtml(g.Source) + '</div>' : '')
+        + '</div>';
+}
+function renderGuardians(list) {
+    document.getElementById('famGuardians').innerHTML = list.length ? list.map(guardianHtml).join('') : '';
+    document.getElementById('famAddBtn').style.display = list.length >= 4 ? 'none' : '';
+}
+function readGuardians() {
+    return Array.from(document.querySelectorAll('#famGuardians .fam-g')).map(el => {
+        const g = { Id: parseInt(el.getAttribute('data-gid'), 10) || 0 };
+        el.querySelectorAll('[data-k]').forEach(inp => { g[inp.getAttribute('data-k')] = inp.value.trim(); });
+        return g;
+    });
+}
+function addGuardian() {
+    const list = readGuardians();
+    if (list.length >= 4) return;
+    list.push({});
+    renderGuardians(list);
+    markFamDirty();
+    const last = document.querySelector('#famGuardians .fam-g:last-child input');
+    if (last) last.focus();
+}
+function removeGuardian(btn) {
+    const el = btn.closest('.fam-g');
+    const name = Array.from(el.querySelectorAll('[data-k="FirstName"],[data-k="LastName"]')).map(i => i.value).join(' ').trim();
+    if (name && !confirm('Remove ' + name + ' from this family? It applies to every sibling too, once you press Update Student.')) return;
+    el.remove();
+    renderGuardians(readGuardians());
+    markFamDirty();
+}
+
+function renderFamily() {
+    renderGuardians(fam.guardians || []);
+    const hh = fam.household || {};
+    document.querySelectorAll('#famBody [data-hh]').forEach(inp => { inp.value = hh[inp.getAttribute('data-hh')] || ''; });
+    const sib = fam.siblings || [];
+    document.getElementById('famShared').textContent = sib.length
+        ? 'Shared with ' + sib.map(s => s.name + (s.active ? '' : ' (left)')).join(', ') + '. Changes apply to all of them.'
+        : '';
+    document.getElementById('famSeparateBtn').style.display = sib.length ? '' : 'none';
+    const sel = document.getElementById('famLinkSel');
+    const mine = fam.household ? String(fam.household.Id) : '';
+    sel.innerHTML = '<option value="">Choose their family\u2026</option>' + (famHouseholds || [])
+        .filter(h => String(h.id) !== mine)
+        .map(h => '<option value="' + escapeHtml(h.id) + '">' + escapeHtml((h.guardian || 'No parent named') + ' \u2014 ' + h.children) + '</option>').join('');
+
+    // Application & priority answers
+    const meta = fam.riskMeta;
+    document.getElementById('riskMeta').textContent = meta
+        ? (meta.source === 'application'
+            ? 'From the family\u2019s pre-enrollment application' + (meta.appliedAt ? ' of ' + meta.appliedAt : '') + '.'
+            : 'Entered by staff.')
+          + (meta.updatedBy ? ' Last changed by ' + meta.updatedBy + (meta.updatedAt ? ' on ' + meta.updatedAt : '') + '.' : '')
+          + ' Correct anything the family told us differently at the interview.'
+        : 'No application answers on file for this child. Fill them in from the family, or run \u201cSet up family records\u201d.';
+    const risk = fam.risk || {};
+    document.getElementById('riskGrid').innerHTML = (fam.questions || []).map(q => {
+        const cur = risk[q.col] || '';
+        const opts = q.options.slice();
+        if (cur && opts.indexOf(cur) === -1) opts.push(cur);      // never lose an unusual stored answer
+        return '<label class="risk-q' + (cur === 'Yes' ? ' yes' : '') + '"><span>' + escapeHtml(q.label) + '</span>'
+            + '<select data-risk="' + escapeHtml(q.col) + '"><option value="">\u2014</option>'
+            + opts.map(o => '<option' + (o === cur ? ' selected' : '') + '>' + escapeHtml(o) + '</option>').join('')
+            + '</select></label>';
+    }).join('');
+}
+
+function collectFamily() {
+    const household = {};
+    document.querySelectorAll('#famBody [data-hh]').forEach(inp => { household[inp.getAttribute('data-hh')] = inp.value.trim(); });
+    const risk = {};
+    document.querySelectorAll('#riskGrid [data-risk]').forEach(sel => { risk[sel.getAttribute('data-risk')] = sel.value; });
+    return { household, guardians: readGuardians(), risk };
+}
+
+/* Save the family for the child on screen, if it changed. Returns { ok, skipped, error }. */
+async function saveFamilyIfDirty(studentId) {
+    if (!famDirty) return { ok: true, skipped: true };
+    if (!fam || String(famFor) !== String(studentId)) return { ok: false, error: 'the family details belong to another child; reopen this child' };
+    try {
+        const res = await apiFetch('/api/family/' + encodeURIComponent(studentId), { method: 'PUT', body: JSON.stringify(collectFamily()) });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
+        famDirty = false;
+        famHouseholds = null;            // a new family may have been created; refresh the link list
+        return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+}
+
+async function linkToFamily() {
+    const sel = document.getElementById('famLinkSel');
+    if (!fam || !famFor || !sel.value) return showNotification('Choose the sibling\u2019s family first.', 'error');
+    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;
+    const label = sel.options[sel.selectedIndex].textContent;
+    if (!confirm('Put this child in the family of ' + label + '?\n\nThey will share those parents and that address. '
+        + 'The parents now shown for this child are replaced by that family\u2019s.')) return;
+    await famLinkCall({ householdId: parseInt(sel.value, 10) }, 'Joined the family of ' + label + '.');
+}
+async function separateFamily() {
+    if (!fam || !famFor) return;
+    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;
+    if (!confirm('Give this child their own copy of the family details?\n\nUse this when the siblings\u2019 parents or address differ. '
+        + 'The current details are copied, then the two can be changed separately.')) return;
+    await famLinkCall({ separate: true }, 'This child now has their own copy of the family details.');
+}
+async function famLinkCall(body, okText) {
+    try {
+        const res = await apiFetch('/api/family/' + encodeURIComponent(famFor) + '/link', { method: 'POST', body: JSON.stringify(body) });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
+        famHouseholds = null;
+        await loadFamily(famFor);
+        showNotification(okText, 'success');
+    } catch (e) { showNotification('Not changed: ' + e.message, 'error'); }
+}
+
+/* ── Set up family records (one-time backfill) ── */
+let fbPlan = null;
+function closeBackfill() { document.getElementById('fbOverlay').classList.remove('open'); }
+async function openBackfill() {
+    document.getElementById('fbOverlay').classList.add('open');
+    const body = document.getElementById('fbBody');
+    body.textContent = 'Working out what can be filled in\u2026 nothing is written yet.';
+    try {
+        const res = await apiFetch('/api/family-backfill');
+        const d = await res.json().catch(() => ({}));
+        if (res.status === 401 || res.status === 403) throw new Error('a centre administrator sign-in is needed');
+        if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
+        fbPlan = d;
+        renderBackfill();
+    } catch (e) { body.textContent = 'Could not work out the family records: ' + e.message + '. Nothing was written.'; }
+}
+function renderBackfill() {
+    const s = fbPlan.summary, kids = fbPlan.children;
+    const pending = kids.filter(c => c.action !== 'already done' && c.action !== 'nothing found');
+    const order = c => c.needsConfirm ? 0 : (c.action === 'nothing found' ? 2 : (c.action === 'already done' ? 3 : 1));
+    const rows = kids.slice().sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name)).map(c => {
+        const done = c.action === 'already done';
+        const app = c.application;
+        return '<tr class="' + (done ? 'fb-done' : (c.needsConfirm ? 'fb-check' : '')) + '">'
+            + '<td>' + (c.needsConfirm ? '<input type="checkbox" class="fb-confirm" value="' + escapeHtml(c.id) + '" aria-label="Confirm ' + escapeHtml(c.name) + '">' : '') + '</td>'
+            + '<td><strong>' + escapeHtml(c.name) + '</strong>' + (c.active ? '' : ' <span style="color:var(--sp-muted);">(left)</span>')
+            + (c.program ? '<br><span style="color:var(--sp-muted);">' + escapeHtml(c.program) + '</span>' : '') + '</td>'
+            + '<td>' + escapeHtml(c.action) + '</td>'
+            + '<td>' + escapeHtml(c.proposedParents || '\u2014') + (c.guardianSource ? '<br><span style="color:var(--sp-muted);">from the ' + escapeHtml(c.guardianSource) + '</span>' : '') + '</td>'
+            + '<td>' + (app ? escapeHtml('#' + app.id + ' "' + app.childName + '" (born ' + (app.birthDate || '?') + ')') + '<br><span style="color:' + (c.needsConfirm ? 'var(--sp-warn-fg,#92400e);font-weight:700' : 'var(--sp-muted)') + ';">' + escapeHtml(app.how) + '</span>' : '<span style="color:var(--sp-muted);">none found</span>') + '</td>'
+            + '<td>' + escapeHtml((c.siblings || []).join(', ') || '') + '</td></tr>';
+    }).join('');
+    document.getElementById('fbBody').innerHTML =
+        '<p>This builds each enrolled child\u2019s family record from what we already hold: the Parent Interview (confirmed by staff) first, '
+        + 'then the family\u2019s pre-enrollment application. Siblings with the same parent email or phone share one family. '
+        + 'Children who already have a family record are left alone, so it is safe to run again.</p>'
+        + '<p><strong>' + s.certain + '</strong> can be filled in now. '
+        + (s.needsConfirm ? '<strong>' + s.needsConfirm + '</strong> matched an application only loosely (highlighted): tick the ones that really are that child, or leave them for later. ' : '')
+        + (s.nothingFound ? '<strong>' + s.nothingFound + '</strong> have nothing on file; add their parents on their record. ' : '')
+        + (s.alreadyDone ? s.alreadyDone + ' already have a family record.' : '') + '</p>'
+        + '<table class="fb-table"><thead><tr><th>OK?</th><th>Child</th><th>Will</th><th>Parents found</th><th>Application</th><th>Siblings</th></tr></thead><tbody>'
+        + rows + '</tbody></table>'
+        + '<div class="fb-actions"><button type="button" class="btn btn-save" id="fbApply" onclick="applyBackfill()"' + (pending.length ? '' : ' disabled') + '>Write family records</button>'
+        + '<button type="button" class="btn btn-secondary" onclick="closeBackfill()">Close</button>'
+        + '<span id="fbMsg" style="font-weight:600;"></span></div>';
+}
+async function applyBackfill() {
+    const confirmIds = Array.from(document.querySelectorAll('.fb-confirm:checked')).map(cb => parseInt(cb.value, 10));
+    const btn = document.getElementById('fbApply'), msg = document.getElementById('fbMsg');
+    btn.disabled = true; msg.textContent = 'Writing\u2026'; msg.style.color = '';
+    try {
+        const res = await apiFetch('/api/family-backfill', { method: 'POST', body: JSON.stringify({ confirm: confirmIds }) });
+        const d = await res.json().catch(() => ({}));
+        if (!d.done) throw new Error(d.error || ('HTTP ' + res.status));
+        const t = d.done.families + ' new famil' + (d.done.families === 1 ? 'y' : 'ies') + ', ' + d.done.children + ' children linked, '
+            + d.done.riskRows + ' sets of application answers.';
+        msg.textContent = (d.success ? '\u2713 Done: ' : 'Partly done: ') + t + (d.errors && d.errors.length ? ' Not written: ' + d.errors.join('; ') : '');
+        msg.style.color = d.success ? 'var(--sp-good-fg,#166534)' : 'var(--sp-bad-fg,#b91c1c)';
+        famHouseholds = null;
+        if (famFor) loadFamily(famFor);
+        const again = await apiFetch('/api/family-backfill');
+        const p = await again.json().catch(() => null);
+        if (again.ok && p && p.children) { const keep = msg.textContent, col = msg.style.color; fbPlan = p; renderBackfill();
+            const m2 = document.getElementById('fbMsg'); m2.textContent = keep; m2.style.color = col; }
+    } catch (e) {
+        msg.textContent = 'Not written: ' + e.message; msg.style.color = 'var(--sp-bad-fg,#b91c1c)';
+        btn.disabled = false;
     }
 }
 

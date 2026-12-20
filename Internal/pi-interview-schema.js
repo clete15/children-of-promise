@@ -470,9 +470,12 @@ const PI_PROGRAM_LABELS = {
 };
 
 const PI_INTERVIEW_PREFILL = [
-    // ── Who we are talking to. The intake is the only place a parent/guardian
-    //    name, phone, email or address is captured; enrollment drops all of it.
+    // ── Who we are talking to. The intake record carries the parents: the family
+    //    record staff maintain (Households / Guardians, laid over the application by
+    //    the server under the same keys), else the application itself. The Parent*/
+    //    Parent2* keys exist only when there is a family record.
     ['personInterviewed', c => c.parentName],
+    ['relationship', c => c.pe.ParentRelationship],
     ['parent1Name', c => c.parentName],
     ['parent1Phone', c => c.pe.Phone],
     ['parent1Email', c => c.pe.Email],
@@ -480,8 +483,17 @@ const PI_INTERVIEW_PREFILL = [
     // City is on both records; the application is more specific than the
     // enrollment town field, so it wins and City_Town is the fallback.
     ['parent1City', c => c.pe.City || c.enr.City_Town],
+    ['parent1State', c => c.pe.State],
     ['parent1Zip', c => c.pe.Zip],
-    ['parent1Language', c => c.language],
+    ['parent1Language', c => c.pe.ParentLanguage || c.language],
+    ['parent1Employer', c => c.pe.ParentEmployer],
+    ['parent1WorkPhone', c => c.pe.ParentWorkPhone],
+    ['parent2Name', c => c.pe.Parent2Name],
+    ['parent2Phone', c => c.pe.Parent2Phone],
+    ['parent2Email', c => c.pe.Parent2Email],
+    ['parent2Language', c => c.pe.Parent2Language],
+    ['parent2Employer', c => c.pe.Parent2Employer],
+    ['parent2WorkPhone', c => c.pe.Parent2WorkPhone],
 
     // ── Household and money. Staff maintain these on the enrollment record
     //    (F/R/P depends on them), so enrollment wins and the application is the
@@ -525,7 +537,7 @@ const PI_INTERVIEW_PREFILL = [
        family told us at intake they primarily speak another language, so flag that a
        translator is worth arranging rather than leaving the interviewer to rediscover
        it. Only a Yes is carried; a No or blank leaves it open. */
-    ['parent1Translator', c => piIsYes(c.pe.NonEnglishHome) ? 'Yes' : ''],
+    ['parent1Translator', c => (piIsYes(c.pe.ParentTranslator) || piIsYes(c.pe.NonEnglishHome)) ? 'Yes' : ''],
     ['additionalNotes', c => c.pe.Notes],
 
     // The "From the Pre-Enrollment Application" appendix was removed from the form, so
