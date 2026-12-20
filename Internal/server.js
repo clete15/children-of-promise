@@ -5429,7 +5429,7 @@ const history = EH({ runSQL, runSQLRows, esc });
 /* The monitors' FY27 CB-FCCH Enrollment Spreadsheet, filled in from our records. See
    pi-enrollment-sheet.js. The blank template is committed in Internal/templates/. */
 const piEnrollmentSheet = require('./pi-enrollment-sheet.js')({
-    runSQLRows, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER,
+    runSQL, runSQLRows, esc, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER,
     templatePath: path.join(__dirname, 'templates', require('./pi-enrollment-sheet.js').TEMPLATE_FILE)
 });
 
@@ -10547,6 +10547,33 @@ GO
             'X-Enroll-Warnings': encodeURIComponent(JSON.stringify(out.warnings || []))
         });
         return res.end(out.buffer);
+    }
+
+    /* The "Spreadsheet details" screen behind the PI Enrollment Spreadsheet button: one row
+       per child with what the spreadsheet will use from our records and what staff have
+       typed over it (exit reason, notes, a corrected first day in PI, an exit date for a
+       child who left before dates were recorded). Saved in PiEnrollmentNotes so every
+       download includes them. Centre admin, like the download itself. */
+    if (req.method === 'GET' && url.startsWith('/api/pi-enrollment-review')) {
+        if (!checkAuth(req, res)) return;
+        const qs = new URLSearchParams(req.url.split('?')[1] || '');
+        let out;
+        try { out = piEnrollmentSheet.review(qs.get('asOf') || ''); }
+        catch (e) {
+            console.error('[PI ENROLLMENT REVIEW] failed:', e);
+            return sendJSON(res, 500, { error: 'Could not read the spreadsheet details: ' + e.message });
+        }
+        if (out.error) return sendJSON(res, out.status || 500, { error: out.error });
+        return sendJSON(res, 200, out);
+    }
+    if (req.method === 'POST' && url === '/api/pi-enrollment-notes') {
+        if (!checkAuth(req, res)) return;
+        return readBody(req, (err, d) => {
+            if (err || !d) return sendJSON(res, 400, { error: 'Invalid JSON' });
+            const out = piEnrollmentSheet.saveNote(d, actorLabel(req));
+            if (out.error) return sendJSON(res, out.status || 500, { error: out.error });
+            return sendJSON(res, 200, { success: true });
+        });
     }
 
     /* Export the monitoring evidence as one ZIP laid out exactly like the monitor's

@@ -544,6 +544,24 @@
                          padding:6px 12px;border-radius:7px;cursor:pointer;white-space:nowrap; }
         .pi-enroll-btn:hover { filter:brightness(1.08); }
         .pi-enroll-btn:disabled { background:#94a3b8;cursor:default; }
+        .pi-enroll-btn.alt { color:#1e3a8a;background:#dbeafe; }
+        /* Spreadsheet details: always a white card, like the other modals, so its controls are light. */
+        .pe-note { font-size:0.78rem;color:#475569;line-height:1.5;margin:0 0 12px; }
+        .pe-table { width:100%;border-collapse:collapse;font-size:0.78rem;color:#0f172a; }
+        .pe-table th { text-align:left;font-size:0.68rem;text-transform:uppercase;letter-spacing:0.05em;color:#1e3a8a;
+                       padding:6px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap; }
+        .pe-table td { padding:7px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top; }
+        .pe-table tr.pe-sep td { background:#f8fafc;font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#64748b; }
+        .pe-table input { width:100%;box-sizing:border-box;padding:5px 7px;font:inherit;font-size:0.78rem;color:#0f172a;
+                          background:#fff;border:1px solid #cbd5e1;border-radius:6px; }
+        .pe-table input:focus { outline:none;border-color:#2563eb; }
+        .pe-table input:disabled { background:#f1f5f9;color:#94a3b8; }
+        .pe-name { font-weight:700;white-space:nowrap; }
+        .pe-room { display:block;font-size:0.66rem;font-weight:500;color:#64748b; }
+        .pe-def { margin-top:2px;font-size:0.64rem;color:#64748b; }
+        .pe-def.typed { color:#166534;font-weight:700; }
+        .pe-state { font-size:0.7rem;font-weight:700;white-space:nowrap;min-width:64px; }
+        .pe-state.ok { color:#166534; } .pe-state.err { color:#b91c1c; }
         .pi-enroll-msg { padding:8px 20px;font-size:0.74rem;font-weight:600;line-height:1.5;white-space:pre-line;
                          border-bottom:1px solid var(--border); }
         .pi-enroll-msg:empty { display:none; }
@@ -763,6 +781,8 @@
                      and downloads it, ready to open in Excel and upload to SharePoint. -->
                 <button type="button" id="piEnrollBtn" class="pi-enroll-btn" onclick="downloadPiEnrollment()"
                         title="Fills in the monitors' FY27 Enrollment Spreadsheet (Active and Exited tabs) from our records, as of today, and downloads it to open in Excel.">&#x1F4CA; PI Enrollment Spreadsheet (FY27)</button>
+                <button type="button" id="piEnrollEditBtn" class="pi-enroll-btn alt" onclick="openPiEnrollDetails()"
+                        title="Exit reasons, notes, a corrected first day in PI, and exit dates for children who left before dates were recorded. Saved here and included in every download.">&#x270E; Spreadsheet details</button>
                 <!-- Everything per-child is stored against a school year. Checklist
                      items reset each year because permission, screenings and the
                      goal plan are annual, so the year in view matters. -->
@@ -842,6 +862,22 @@
             </div>
         </div>
 
+    </div>
+</div>
+
+<!-- PI Enrollment Spreadsheet details: the things only a person can tell us -->
+<div class="pi-overlay" id="peOverlay">
+    <div class="pi-modal" style="max-width:1100px;">
+        <div class="pi-modal-header">
+            <h3>PI Enrollment Spreadsheet: details</h3>
+            <button class="pi-close" onclick="closePiEnrollDetails()" aria-label="Close">&times;</button>
+        </div>
+        <div class="pi-modal-body">
+            <p class="pe-note">The spreadsheet fills itself from our records. These are the parts our records cannot know.
+                Anything you type is saved as you leave the box and goes into every download; leave a box empty to use what the
+                records say (shown under each box).</p>
+            <div id="peBody">Loading&hellip;</div>
+        </div>
     </div>
 </div>
 
@@ -1866,6 +1902,8 @@ function setProgramProgram(p) {
     // The monitors' enrollment spreadsheet is a Prevention Initiative document; PFA has none.
     const piEnrollBtn = document.getElementById('piEnrollBtn');
     if (piEnrollBtn) piEnrollBtn.style.display = (p === 'PI') ? '' : 'none';
+    const piEnrollEditBtn = document.getElementById('piEnrollEditBtn');
+    if (piEnrollEditBtn) piEnrollEditBtn.style.display = (p === 'PI') ? '' : 'none';
     const piEnrollMsg = document.getElementById('piEnrollMsg');
     if (piEnrollMsg && p !== 'PI') piEnrollMsg.textContent = '';
     updateRosterCount();
@@ -6270,6 +6308,92 @@ function downloadPiEnrollment() {
         say('Could not build the spreadsheet: ' + e.message, '#b91c1c');
     }).then(function () { if (btn) btn.disabled = false; });
 }
+
+/* ── PI Enrollment Spreadsheet: details ───────────────────────────────────────────
+   One row per child. Each box saves on its own when you leave it (change event), then the
+   caption under it says whether the sheet is using your entry or our records. Never
+   re-renders the table on save, so tabbing across a row is not interrupted. */
+var peRows = [];
+function peEsc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function closePiEnrollDetails() { document.getElementById('peOverlay').classList.remove('open'); }
+function openPiEnrollDetails() {
+    var ov = document.getElementById('peOverlay'), body = document.getElementById('peBody');
+    ov.classList.add('open');
+    body.textContent = 'Loading\u2026';
+    apiFetch('/api/pi-enrollment-review').then(function (r) {
+        if (r.status === 401 || r.status === 403) throw new Error('this needs a centre administrator sign-in');
+        return r.json().then(function (d) {
+            if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+            return d;
+        });
+    }).then(function (d) {
+        peRows = d.rows || [];
+        renderPiEnrollDetails();
+    }).catch(function (e) {
+        body.textContent = 'Could not load the details: ' + e.message;
+    });
+}
+function peCaption(typed, fallback, what) {
+    return typed ? '<span class="pe-def typed">your entry is used</span>'
+        : '<span class="pe-def">' + (fallback ? 'records say: ' + peEsc(fallback) : 'none on record') + '</span>';
+}
+function renderPiEnrollDetails() {
+    var body = document.getElementById('peBody');
+    if (!peRows.length) { body.textContent = 'No PI children found.'; return; }
+    var html = '<table class="pe-table"><thead><tr><th>Child</th><th>First day in PI</th><th>Exit date</th>'
+        + '<th>Exit reason</th><th>Notes</th><th></th></tr></thead><tbody>';
+    var last = '';
+    peRows.forEach(function (r) {
+        if (r.status !== last) {
+            html += '<tr class="pe-sep"><td colspan="6">' + peEsc(r.status === 'Enrolled' ? 'Enrolled (Active tab)'
+                : r.status === 'Exited' ? 'Exited this fiscal year (Exited tab)' : r.status) + '</td></tr>';
+            last = r.status;
+        }
+        var enrolled = r.status === 'Enrolled';
+        html += '<tr data-id="' + peEsc(r.id) + '"><td><span class="pe-name">' + peEsc(r.name) + '</span>'
+            + '<span class="pe-room">' + peEsc(r.room) + '</span></td>'
+            + '<td><input type="date" data-f="firstPiDay" value="' + peEsc(r.firstPiDay) + '" aria-label="First day in PI, ' + peEsc(r.name) + '">'
+            + '<div data-cap="firstPiDay">' + peCaption(r.firstPiDay, r.defaultFirstDay) + '</div></td>'
+            + '<td>' + (enrolled ? '<span class="pe-def">&mdash;</span>'
+                : '<input type="date" data-f="exitDate" value="' + peEsc(r.exitDate) + '" aria-label="Exit date, ' + peEsc(r.name) + '">'
+                  + '<div data-cap="exitDate">' + peCaption(r.exitDate, r.defaultExit) + '</div>') + '</td>'
+            + '<td>' + (enrolled ? '<span class="pe-def">&mdash;</span>'
+                : '<input type="text" data-f="exitReason" maxlength="200" value="' + peEsc(r.exitReason) + '" placeholder="Aged out, moved, ..." aria-label="Exit reason, ' + peEsc(r.name) + '">'
+                  + '<div data-cap="exitReason">' + peCaption(r.exitReason, r.defaultReason) + '</div>') + '</td>'
+            + '<td><input type="text" data-f="notes" maxlength="1000" value="' + peEsc(r.notes) + '" placeholder="e.g. re-enrolled 2026-01-05" aria-label="Notes, ' + peEsc(r.name) + '"></td>'
+            + '<td><span class="pe-state" data-state></span></td></tr>';
+    });
+    body.innerHTML = html + '</tbody></table>';
+}
+document.addEventListener('change', function (ev) {
+    var inp = ev.target;
+    if (!inp || !inp.matches || !inp.matches('#peBody input[data-f]')) return;
+    var tr = inp.closest('tr'), state = tr.querySelector('[data-state]');
+    var val = function (f) { var el = tr.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
+    var row = peRows.find(function (x) { return String(x.id) === tr.getAttribute('data-id'); });
+    var payload = { studentId: tr.getAttribute('data-id'), firstPiDay: val('firstPiDay'), exitDate: val('exitDate'),
+        exitReason: val('exitReason'), notes: val('notes') };
+    state.className = 'pe-state'; state.textContent = 'Saving\u2026';
+    apiFetch('/api/pi-enrollment-notes', { method: 'POST', body: JSON.stringify(payload) }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+            if (!r.ok || !d.success) throw new Error(d.error || ('HTTP ' + r.status));
+        });
+    }).then(function () {
+        if (row) {
+            row.firstPiDay = payload.firstPiDay; row.exitDate = payload.exitDate; row.exitReason = payload.exitReason; row.notes = payload.notes;
+            [['firstPiDay', row.defaultFirstDay], ['exitDate', row.defaultExit], ['exitReason', row.defaultReason]].forEach(function (p) {
+                var cap = tr.querySelector('[data-cap="' + p[0] + '"]');
+                if (cap) cap.innerHTML = peCaption(payload[p[0]], p[1]);
+            });
+        }
+        state.className = 'pe-state ok'; state.textContent = '\u2713 Saved';
+    }).catch(function (e) {
+        state.className = 'pe-state err'; state.textContent = 'Not saved: ' + e.message;
+        state.title = e.message;
+    });
+});
 
 function downloadMonitoringZip(program) {
     var btn = document.getElementById('monExportBtn');

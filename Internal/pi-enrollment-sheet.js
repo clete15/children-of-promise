@@ -215,20 +215,54 @@ function buildWorkbook(templatePath, active, exited) {
     return zipToBuffer(entries);
 }
 
+/* ── What only a person can tell us ───────────────────────────────────────────────
+   The spreadsheet asks for things our enrollment records do not hold: why a child left,
+   notes such as a re-enrollment date, and the first day in PI when it differs from the
+   center start date. Typing them into the downloaded file would lose them at the next
+   download, so they are kept here, per child, and every download includes them. An exit
+   date can also be entered here for a child who left before dates were recorded; it
+   feeds the spreadsheet only and never touches the enrollment history.
+
+   Every column is optional. A blank means "use what our records say". */
+const NOTES_ENSURE = `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='PiEnrollmentNotes')
+    CREATE TABLE PiEnrollmentNotes (
+        StudentId  INT NOT NULL PRIMARY KEY,
+        FirstPiDay NVARCHAR(10) NULL,
+        ExitDate   NVARCHAR(10) NULL,
+        ExitReason NVARCHAR(200) NULL,
+        Notes      NVARCHAR(1000) NULL,
+        UpdatedAt  DATETIME DEFAULT GETDATE(),
+        UpdatedBy  NVARCHAR(100) NULL
+    );
+GO
+`;
+
 /* ── Gathering the children ──────────────────────────────────────────────────────── */
 module.exports = function makePiEnrollmentSheet(deps) {
-    const { runSQLRows, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER, templatePath } = deps;
+    const { runSQL, runSQLRows, esc, history, EH, parentInterviewEnsureSQL, PI_INTERVIEW_ORDER, templatePath } = deps;
     const fiscalYearStart = deps.fiscalYearStart || FISCAL_YEAR_START;
     const nameMatch = `LOWER(LTRIM(RTRIM(p.ChildName)))=LOWER(LTRIM(RTRIM(e.First_Name+' '+e.Last_Name)))`;
     const clean = s => String(s == null ? '' : s).trim();
     const full = c => (clean(c.First_Name) + ' ' + clean(c.Last_Name)).trim();
+    const byRoomThenName = (a, b) => clean(a.Room).localeCompare(clean(b.Room))
+        || clean(a.Last_Name).localeCompare(clean(b.Last_Name)) || clean(a.First_Name).localeCompare(clean(b.First_Name));
     const dateCell = (raw, warn) => {
         const iso = EH.parseLooseDate(raw);
         if (iso) return { date: iso };
-        if (clean(raw)) { warn(); return clean(raw); }   // keep what we hold; flagged for a human
-        warn();
-        return '';
+        warn();                                         // missing or unreadable: flagged for a human
+        return clean(raw);                              // keep whatever we hold, so it is visible
     };
+
+    function readNotes() {
+        const r = runSQLRows(
+            `SELECT StudentId, ISNULL(FirstPiDay,'') AS FirstPiDay, ISNULL(ExitDate,'') AS ExitDate,
+                    ISNULL(ExitReason,'') AS ExitReason, ISNULL(Notes,'') AS Notes
+             FROM PiEnrollmentNotes`, NOTES_ENSURE);
+        if (!r.ok) return { ok: false, error: r.error };
+        const map = {};
+        r.rows.forEach(x => { map[String(x.StudentId)] = x; });
+        return { ok: true, map };
+    }
 
     function parentNames(ids) {
         if (!ids.length) return { ok: true, map: {} };
@@ -261,12 +295,12 @@ module.exports = function makePiEnrollmentSheet(deps) {
         return { ok: true, map };
     }
 
-    /* PI children who left on or after the fiscal year's start. Two ways to leave PI:
-       the child went inactive or transferred (their last day), or they stayed but moved
-       to another program, e.g. PI to PFA (the date the change took effect). A child
-       with no recorded leaving date cannot be placed in the year, so they are named in
-       the warnings rather than guessed at. */
-    function exitedChildren(asOf, activeIds) {
+    /* Children who may have left PI, each with the exit date and reason OUR RECORDS give
+       (autoExit/autoReason, either may be blank). Two ways to leave: the child went
+       inactive or transferred (their last day), or stayed but moved to another program,
+       e.g. PI to PFA (the date the change took effect). Whether they fall in the fiscal
+       year is decided afterwards, once a typed-in exit date has been considered. */
+    function exitCandidates(activeIds) {
         const e = history.ensure();
         if (!e.ok) return { ok: false, error: 'History is not available yet: ' + e.error };
         const r = runSQLRows(
@@ -288,95 +322,149 @@ module.exports = function makePiEnrollmentSheet(deps) {
                     AND UPPER(LTRIM(RTRIM(ISNULL(CAST(e.Active AS NVARCHAR(10)),'')))) <> N'YES')
                 OR pl.EffectiveDate IS NOT NULL`);
         if (!r.ok) return { ok: false, error: r.error };
-        const out = [], undated = [];
+        const list = [];
         r.rows.forEach(c => {
             if (activeIds.has(String(c.Id))) return;        // back in PI, or still there
-            let exit = null, reason = '';
+            let autoExit = '', autoReason = '';
             if (clean(c.PiLeftEff)) {
-                exit = c.PiLeftEff;
-                reason = 'Moved from PI to ' + (clean(c.PiLeftTo) || 'another program');
+                autoExit = c.PiLeftEff;
+                autoReason = 'Moved from PI to ' + (clean(c.PiLeftTo) || 'another program');
             } else if (clean(c.TransferredOut) === '1' && EH.isIsoDate(clean(c.TransferDate).slice(0, 10))) {
-                exit = clean(c.TransferDate).slice(0, 10);   // the last day, as entered
+                autoExit = clean(c.TransferDate).slice(0, 10);   // the last day, as entered
             } else if (clean(c.LeftEff)) {
-                exit = EH.addDays(c.LeftEff, -1);            // history stores the day AFTER the last day
+                autoExit = EH.addDays(c.LeftEff, -1);            // history stores the day AFTER the last day
             }
-            if (!exit) { undated.push(c); return; }
-            if (exit >= fiscalYearStart && exit <= asOf) out.push({ c, exit, reason });
+            list.push({ c, autoExit, autoReason });
         });
-        return { ok: true, list: out, undated };
+        return { ok: true, list };
     }
 
-    /* Everything the workbook needs for a given Prep Meeting date. */
-    function generate(asOf) {
+    /* Everything both the download and the details screen are built from, for a given
+       Prep Meeting date: who is enrolled, who exited this fiscal year, who left with no
+       date at all, their parents, and what staff have typed in. A failed read anywhere is
+       an error, never a shorter list. */
+    function collect(asOf) {
         asOf = asOf || EH.localToday();
         if (!EH.isIsoDate(asOf)) return { status: 400, error: 'Give the date as YYYY-MM-DD.' };
+        const roster = history.rosterAsOf(asOf);
+        if (!roster.ok) return { status: 500, error: 'Could not read who was enrolled: ' + roster.error };
+        const kids = roster.rows.filter(c => clean(c.Program).toUpperCase() === 'PI').sort(byRoomThenName);
+        const activeIds = new Set(kids.map(c => String(c.Id)));
+
+        const notes = readNotes();
+        if (!notes.ok) return { status: 500, error: 'Could not read the saved spreadsheet details: ' + notes.error };
+        const cands = exitCandidates(activeIds);
+        if (!cands.ok) return { status: 500, error: 'Could not read who exited: ' + cands.error };
+
+        const exited = [], undated = [];
+        cands.list.forEach(({ c, autoExit, autoReason }) => {
+            const n = notes.map[String(c.Id)] || {};
+            const typed = EH.isIsoDate(clean(n.ExitDate)) ? clean(n.ExitDate) : '';
+            const exit = typed || autoExit;                 // what staff entered wins
+            if (!exit) { undated.push(c); return; }
+            if (exit >= fiscalYearStart && exit <= asOf) {
+                exited.push({ c, exit, autoExit, autoReason, reason: clean(n.ExitReason) || autoReason });
+            }                                               // else left before this fiscal year
+        });
+        exited.sort((a, b) => a.exit.localeCompare(b.exit) || clean(a.c.Last_Name).localeCompare(clean(b.c.Last_Name)));
+
+        const parents = parentNames(kids.map(c => c.Id).concat(exited.map(x => x.c.Id)));
+        if (!parents.ok) return { status: 500, error: 'Could not read the parent names: ' + parents.error };
+        return { asOf, kids, exited, undated, parents: parents.map, notes: notes.map };
+    }
+
+    /* The filled workbook for a Prep Meeting date (default today). */
+    function generate(asOf) {
         if (!fs.existsSync(templatePath)) {
             return { status: 500, error: 'The monitors\u2019 spreadsheet template is not on the server (' + TEMPLATE_FILE
                 + '). It should be in the Internal/templates folder; deploy the latest code.' };
         }
-        const roster = history.rosterAsOf(asOf);
-        if (!roster.ok) return { status: 500, error: 'Could not read who was enrolled: ' + roster.error };
-        const kids = roster.rows.filter(c => clean(c.Program).toUpperCase() === 'PI');
-        const activeIds = new Set(kids.map(c => String(c.Id)));
+        const d = collect(asOf);
+        if (d.error) return d;
+        const note = c => d.notes[String(c.Id)] || {};
+        const parentOf = c => d.parents[String(c.Id)] || '';
+        const noParent = [], noDob = [], noStart = [], noReason = [];
+        // A first day typed in by staff wins over the center start date.
+        const firstDay = (c, tag) => EH.isIsoDate(clean(note(c).FirstPiDay))
+            ? { date: clean(note(c).FirstPiDay) }
+            : dateCell(c.Start_Date, () => noStart.push(full(c) + tag));
 
-        const ex = exitedChildren(asOf, activeIds);
-        if (!ex.ok) return { status: 500, error: 'Could not read who exited: ' + ex.error };
-
-        const allIds = kids.map(c => c.Id).concat(ex.list.map(x => x.c.Id));
-        const parents = parentNames(allIds);
-        if (!parents.ok) return { status: 500, error: 'Could not read the parent names: ' + parents.error };
+        const active = d.kids.map(c => {
+            if (!parentOf(c)) noParent.push(full(c));
+            return [clean(c.Room), parentOf(c), full(c),
+                dateCell(c.Birth_date, () => noDob.push(full(c))), firstDay(c, ''), clean(note(c).Notes)];
+        });
+        const exited = d.exited.map(({ c, exit, reason }) => {
+            if (!parentOf(c)) noParent.push(full(c) + ' (exited)');
+            if (!reason) noReason.push(full(c));
+            return [parentOf(c), full(c), dateCell(c.Birth_date, () => noDob.push(full(c) + ' (exited)')),
+                firstDay(c, ' (exited)'), { date: exit }, reason, clean(note(c).Notes)];
+        });
 
         const warnings = [];
-        const noParent = [], noDob = [], noStart = [];
-        const parentOf = c => parents.map[String(c.Id)] || '';
-
-        kids.sort((a, b) => clean(a.Room).localeCompare(clean(b.Room)) || clean(a.Last_Name).localeCompare(clean(b.Last_Name))
-            || clean(a.First_Name).localeCompare(clean(b.First_Name)));
-        const active = kids.map(c => {
-            if (!parentOf(c)) noParent.push(full(c));
-            return [
-                clean(c.Room),
-                parentOf(c),
-                full(c),
-                dateCell(c.Birth_date, () => noDob.push(full(c))),
-                dateCell(c.Start_Date, () => noStart.push(full(c))),
-                ''
-            ];
-        });
-
-        ex.list.sort((a, b) => a.exit.localeCompare(b.exit) || clean(a.c.Last_Name).localeCompare(clean(b.c.Last_Name)));
-        const exited = ex.list.map(({ c, exit, reason }) => {
-            if (!parentOf(c)) noParent.push(full(c) + ' (exited)');
-            return [
-                parentOf(c),
-                full(c),
-                dateCell(c.Birth_date, () => noDob.push(full(c) + ' (exited)')),
-                dateCell(c.Start_Date, () => noStart.push(full(c) + ' (exited)')),
-                { date: exit },
-                reason,
-                ''
-            ];
-        });
-
+        const where = ' Add it under \u201CSpreadsheet details\u201D and download again.';
         if (noParent.length) warnings.push('No parent/guardian name on file for: ' + noParent.join(', ') + '. Left blank.');
         if (noDob.length) warnings.push('Date of birth missing or not a readable date for: ' + noDob.join(', ') + '.');
-        if (noStart.length) warnings.push('No start date on file for: ' + noStart.join(', ') + '. Left blank.');
-        if (ex.undated.length) {
-            warnings.push(ex.undated.length + ' inactive PI child' + (ex.undated.length === 1 ? ' has' : 'ren have')
-                + ' no leaving date on file, so ' + (ex.undated.length === 1 ? 'is' : 'are') + ' not on the Exited tab: '
-                + ex.undated.map(full).join(', ') + '. If any left on or after 7/1/26, record the last day attended and download again.');
+        if (noStart.length) warnings.push('No start date on file for: ' + noStart.join(', ') + '.' + where);
+        if (d.undated.length) {
+            warnings.push(d.undated.length + ' inactive PI child' + (d.undated.length === 1 ? ' has' : 'ren have')
+                + ' no leaving date on file, so ' + (d.undated.length === 1 ? 'is' : 'are') + ' not on the Exited tab: '
+                + d.undated.map(full).join(', ') + '. If any left on or after 7/1/26, enter the exit date under \u201CSpreadsheet details\u201D and download again.');
         }
-        if (exited.some(r => !r[5])) {
-            warnings.push('The Exited tab\u2019s "Reason" is blank where we have no recorded reason. Fill those in before you upload.');
-        }
+        if (noReason.length) warnings.push('No exit reason recorded for: ' + noReason.join(', ') + '.' + where);
 
         let buffer;
         try { buffer = buildWorkbook(templatePath, active, exited); }
         catch (e) { return { status: 500, error: 'Could not fill in the spreadsheet: ' + e.message }; }
-        return { buffer, activeCount: active.length, exitedCount: exited.length, warnings, asOf };
+        return { buffer, activeCount: active.length, exitedCount: exited.length, warnings, asOf: d.asOf };
     }
 
-    return { generate };
+    /* One row per child for the "Spreadsheet details" screen: what the spreadsheet will
+       use from our records (default*), and what staff have typed over it. */
+    function review(asOf) {
+        const d = collect(asOf);
+        if (d.error) return d;
+        const row = (status, c, extra) => {
+            const n = d.notes[String(c.Id)] || {};
+            return Object.assign({
+                id: c.Id, name: full(c), room: clean(c.Room), status,
+                defaultFirstDay: EH.parseLooseDate(c.Start_Date) || clean(c.Start_Date),
+                firstPiDay: clean(n.FirstPiDay), exitDate: clean(n.ExitDate), exitReason: clean(n.ExitReason),
+                notes: clean(n.Notes), defaultExit: '', defaultReason: ''
+            }, extra || {});
+        };
+        const rows = []
+            .concat(d.kids.map(c => row('Enrolled', c)))
+            .concat(d.exited.map(x => row('Exited', x.c, { defaultExit: x.autoExit, defaultReason: x.autoReason })))
+            .concat(d.undated.map(c => row('Exited \u2013 no date on file', c)));
+        return { rows, asOf: d.asOf };
+    }
+
+    /* Save one child's details. All four blank removes the row. Returns { ok } or { status, error }. */
+    function saveNote(body, by) {
+        const id = parseInt(body && body.studentId, 10);
+        if (!(id > 0)) return { status: 400, error: 'Which child?' };
+        const first = clean(body.firstPiDay), exit = clean(body.exitDate);
+        if (first && !EH.isIsoDate(first)) return { status: 400, error: 'The first day in PI must be a date (YYYY-MM-DD).' };
+        if (exit && !EH.isIsoDate(exit)) return { status: 400, error: 'The exit date must be a date (YYYY-MM-DD).' };
+        const reason = clean(body.exitReason).slice(0, 200), notes = clean(body.notes).slice(0, 1000);
+        const who = String(by || 'unknown').slice(0, 100);
+        const sql = NOTES_ENSURE + ((first || exit || reason || notes)
+            ? `IF EXISTS (SELECT 1 FROM PiEnrollmentNotes WHERE StudentId=${id})
+    UPDATE PiEnrollmentNotes SET FirstPiDay=${esc(first)},ExitDate=${esc(exit)},ExitReason=${esc(reason)},Notes=${esc(notes)},
+        UpdatedAt=GETDATE(),UpdatedBy=${esc(who)} WHERE StudentId=${id}
+ELSE
+    INSERT INTO PiEnrollmentNotes (StudentId,FirstPiDay,ExitDate,ExitReason,Notes,UpdatedBy)
+    VALUES (${id},${esc(first)},${esc(exit)},${esc(reason)},${esc(notes)},${esc(who)})`
+            : `DELETE FROM PiEnrollmentNotes WHERE StudentId=${id}`);
+        const r = runSQL(sql);
+        if (!r.ok) return { status: 500, error: r.error };
+        // runSQL reports a failed statement as ok with sqlError set; do not call that saved.
+        if (r.sqlError) return { status: 500, error: 'The database refused this change: ' + r.sqlError };
+        return { ok: true };
+    }
+
+    return { generate, review, saveNote };
 };
 module.exports.buildWorkbook = buildWorkbook;
 module.exports.readZip = readZip;
