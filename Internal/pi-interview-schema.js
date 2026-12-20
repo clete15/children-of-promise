@@ -644,8 +644,17 @@ function serializeInterviewForm() {
 /* Load a saved formData object into the rendered form. */
 function loadInterviewForm(fd) {
     if (!fd) return;
+    /* Every page pre-fills from the records FIRST and then lays the saved interview on
+       top. serializeInterviewForm() writes every field, answered or not, so a saved
+       draft carries ~100 blanks — and applying those blanks erased every pre-filled
+       answer (Raelynn Neely, Dec 2026: a saved draft opened with nothing filled).
+       A saved blank means "not answered yet", not "cleared on purpose", so it must not
+       overwrite what the records already know. A saved real answer still wins. */
+    const isBlank = v => v == null || v === '' || v === false || (Array.isArray(v) && !v.length);
     PI_INTERVIEW_SCHEMA.forEach(sec => sec.fields.forEach(f => {
-        if (Object.prototype.hasOwnProperty.call(fd, f.id)) piSetFieldValue(f.id, fd[f.id]);
+        if (!Object.prototype.hasOwnProperty.call(fd, f.id)) return;
+        if (isBlank(fd[f.id]) && f.type !== 'sectionToggle') return;
+        piSetFieldValue(f.id, fd[f.id]);
     }));
     // Restore the inline "same address" toggles (not schema fields), then re-apply the
     // collapse/mirror side-effects so a reopened form looks exactly as it was saved.
