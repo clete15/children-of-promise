@@ -235,6 +235,11 @@ const NOTES_ENSURE = `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHE
         UpdatedBy  NVARCHAR(100) NULL
     );
 GO
+/* Added after the table first shipped: a parent/guardian name typed in by staff, for a child
+   whose name is not in any of our records (or is wrong there). */
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PiEnrollmentNotes' AND COLUMN_NAME='ParentName')
+    ALTER TABLE PiEnrollmentNotes ADD ParentName NVARCHAR(200) NULL;
+GO
 `;
 
 /* ── Gathering the children ──────────────────────────────────────────────────────── */
@@ -256,7 +261,7 @@ module.exports = function makePiEnrollmentSheet(deps) {
     function readNotes() {
         const r = runSQLRows(
             `SELECT StudentId, ISNULL(FirstPiDay,'') AS FirstPiDay, ISNULL(ExitDate,'') AS ExitDate,
-                    ISNULL(ExitReason,'') AS ExitReason, ISNULL(Notes,'') AS Notes
+                    ISNULL(ExitReason,'') AS ExitReason, ISNULL(Notes,'') AS Notes, ISNULL(ParentName,'') AS ParentName
              FROM PiEnrollmentNotes`, NOTES_ENSURE);
         if (!r.ok) return { ok: false, error: r.error };
         const map = {};
@@ -264,15 +269,29 @@ module.exports = function makePiEnrollmentSheet(deps) {
         return { ok: true, map };
     }
 
+    /* A child's parent/guardian name, from the first of these that has one:
+         1. the Parent Interview staff completed (the newest interview WITH a name, not just
+            the newest interview: a later blank one must not hide an earlier answer);
+         2. the pre-enrollment application the family filled in. Matched by the stored link,
+            then child name + birth date, then child name alone, then birth date + first
+            name, then both names anywhere in the application's child name;
+         3. the name on the child's permission slip (read apart from the rest, because that
+            table may not exist yet and its absence must not stop the spreadsheet).
+       Returns { name, source } per child; source says which, so a gap can be traced. */
     function parentNames(ids) {
         if (!ids.length) return { ok: true, map: {} };
         const idList = ids.map(n => parseInt(n, 10)).filter(n => n > 0).join(',');
+        const firstLike = `LOWER(LTRIM(RTRIM(p.ChildName))) LIKE LOWER(LTRIM(RTRIM(e.First_Name))) + N'%'`;
+        const bothLike = `LOWER(p.ChildName) LIKE N'%' + LOWER(LTRIM(RTRIM(e.First_Name))) + N'%' + LOWER(LTRIM(RTRIM(e.Last_Name))) + N'%'`;
         const r = runSQLRows(
             `SELECT e.Id, ISNULL(iv.ParentName,'') AS InterviewParent, ISNULL(pe.PFirst,'') AS PFirst, ISNULL(pe.PLast,'') AS PLast
              FROM rptMasterEnrollment e
              OUTER APPLY (
                  SELECT TOP 1 CASE WHEN ISJSON(pi.FormData)=1 THEN JSON_VALUE(pi.FormData,'$.parent1Name') END AS ParentName
-                 FROM ParentInterviews pi WHERE pi.StudentId = e.Id ORDER BY ${PI_INTERVIEW_ORDER}
+                 FROM ParentInterviews pi
+                 WHERE pi.StudentId = e.Id
+                   AND NULLIF(LTRIM(RTRIM(CASE WHEN ISJSON(pi.FormData)=1 THEN JSON_VALUE(pi.FormData,'$.parent1Name') END)), N'') IS NOT NULL
+                 ORDER BY ${PI_INTERVIEW_ORDER}
              ) iv
              OUTER APPLY (
                  SELECT TOP 1 m.PFirst, m.PLast FROM (
@@ -283,15 +302,40 @@ module.exports = function makePiEnrollmentSheet(deps) {
                          WHERE ${nameMatch} AND TRY_CONVERT(date,p.ChildBirthDate)=TRY_CONVERT(date,e.Birth_date)
                      UNION ALL
                      SELECT 3, p.Id, ISNULL(p.FirstName,''), ISNULL(p.LastName,'') FROM PreEnrollment p WHERE ${nameMatch}
-                 ) m ORDER BY m.pri, m.PId DESC
+                     UNION ALL
+                     SELECT 4, p.Id, ISNULL(p.FirstName,''), ISNULL(p.LastName,'') FROM PreEnrollment p
+                         WHERE ${firstLike} AND TRY_CONVERT(date,p.ChildBirthDate)=TRY_CONVERT(date,e.Birth_date)
+                     UNION ALL
+                     SELECT 5, p.Id, ISNULL(p.FirstName,''), ISNULL(p.LastName,'') FROM PreEnrollment p WHERE ${bothLike}
+                 ) m
+                 WHERE NULLIF(LTRIM(RTRIM(m.PFirst + N' ' + m.PLast)), N'') IS NOT NULL
+                 ORDER BY m.pri, m.PId DESC
              ) pe
              WHERE e.Id IN (${idList})`, parentInterviewEnsureSQL() + 'GO\n');
         if (!r.ok) return { ok: false, error: r.error };
         const map = {};
         r.rows.forEach(x => {
-            // The name staff confirmed in the Parent Interview first, then the application's.
-            map[String(x.Id)] = clean(x.InterviewParent) || (clean(x.PFirst) + ' ' + clean(x.PLast)).trim();
+            const app = (clean(x.PFirst) + ' ' + clean(x.PLast)).trim();
+            map[String(x.Id)] = clean(x.InterviewParent) ? { name: clean(x.InterviewParent), source: 'the Parent Interview' }
+                : app ? { name: app, source: 'the pre-enrollment application' } : { name: '', source: '' };
         });
+        // Last resort, and optional: the name typed on the permission slip.
+        const missing = ids.filter(id => !(map[String(id)] && map[String(id)].name));
+        if (missing.length) {
+            const s = runSQLRows(
+                `SELECT s.StudentId, s.ParentName FROM (
+                     SELECT StudentId, LTRIM(RTRIM(ParentName)) AS ParentName,
+                            ROW_NUMBER() OVER (PARTITION BY StudentId ORDER BY ISNULL(UpdatedAt, CreatedAt) DESC, Id DESC) AS rn
+                     FROM PermissionSlips
+                     WHERE StudentId IN (${missing.map(n => parseInt(n, 10)).filter(n => n > 0).join(',') || 0})
+                       AND NULLIF(LTRIM(RTRIM(ParentName)), N'') IS NOT NULL
+                 ) s WHERE s.rn = 1`);
+            if (s.ok) {
+                s.rows.forEach(x => { if (clean(x.ParentName)) map[String(x.StudentId)] = { name: clean(x.ParentName), source: 'the permission slip' }; });
+            } else {
+                console.warn('[PI ENROLLMENT SHEET] permission slip names not read (skipped): ' + s.error);
+            }
+        }
         return { ok: true, map };
     }
 
@@ -382,7 +426,8 @@ module.exports = function makePiEnrollmentSheet(deps) {
         const d = collect(asOf);
         if (d.error) return d;
         const note = c => d.notes[String(c.Id)] || {};
-        const parentOf = c => d.parents[String(c.Id)] || '';
+        // A name typed on the Spreadsheet details screen wins over anything in our records.
+        const parentOf = c => clean(note(c).ParentName) || (d.parents[String(c.Id)] || {}).name || '';
         const noParent = [], noDob = [], noStart = [], noReason = [];
         // A first day typed in by staff wins over the center start date.
         const firstDay = (c, tag) => EH.isIsoDate(clean(note(c).FirstPiDay))
@@ -403,7 +448,7 @@ module.exports = function makePiEnrollmentSheet(deps) {
 
         const warnings = [];
         const where = ' Add it under \u201CSpreadsheet details\u201D and download again.';
-        if (noParent.length) warnings.push('No parent/guardian name on file for: ' + noParent.join(', ') + '. Left blank.');
+        if (noParent.length) warnings.push('No parent/guardian name found for: ' + noParent.join(', ') + '. Left blank.' + where);
         if (noDob.length) warnings.push('Date of birth missing or not a readable date for: ' + noDob.join(', ') + '.');
         if (noStart.length) warnings.push('No start date on file for: ' + noStart.join(', ') + '.' + where);
         if (d.undated.length) {
@@ -430,7 +475,10 @@ module.exports = function makePiEnrollmentSheet(deps) {
                 id: c.Id, name: full(c), room: clean(c.Room), status,
                 defaultFirstDay: EH.parseLooseDate(c.Start_Date) || clean(c.Start_Date),
                 firstPiDay: clean(n.FirstPiDay), exitDate: clean(n.ExitDate), exitReason: clean(n.ExitReason),
-                notes: clean(n.Notes), defaultExit: '', defaultReason: ''
+                notes: clean(n.Notes), defaultExit: '', defaultReason: '',
+                parentName: clean(n.ParentName),
+                defaultParent: (d.parents[String(c.Id)] || {}).name || '',
+                parentSource: (d.parents[String(c.Id)] || {}).source || ''
             }, extra || {});
         };
         const rows = []
@@ -448,14 +496,15 @@ module.exports = function makePiEnrollmentSheet(deps) {
         if (first && !EH.isIsoDate(first)) return { status: 400, error: 'The first day in PI must be a date (YYYY-MM-DD).' };
         if (exit && !EH.isIsoDate(exit)) return { status: 400, error: 'The exit date must be a date (YYYY-MM-DD).' };
         const reason = clean(body.exitReason).slice(0, 200), notes = clean(body.notes).slice(0, 1000);
+        const parent = clean(body.parentName).slice(0, 200);
         const who = String(by || 'unknown').slice(0, 100);
-        const sql = NOTES_ENSURE + ((first || exit || reason || notes)
+        const sql = NOTES_ENSURE + ((first || exit || reason || notes || parent)
             ? `IF EXISTS (SELECT 1 FROM PiEnrollmentNotes WHERE StudentId=${id})
-    UPDATE PiEnrollmentNotes SET FirstPiDay=${esc(first)},ExitDate=${esc(exit)},ExitReason=${esc(reason)},Notes=${esc(notes)},
+    UPDATE PiEnrollmentNotes SET ParentName=${esc(parent)},FirstPiDay=${esc(first)},ExitDate=${esc(exit)},ExitReason=${esc(reason)},Notes=${esc(notes)},
         UpdatedAt=GETDATE(),UpdatedBy=${esc(who)} WHERE StudentId=${id}
 ELSE
-    INSERT INTO PiEnrollmentNotes (StudentId,FirstPiDay,ExitDate,ExitReason,Notes,UpdatedBy)
-    VALUES (${id},${esc(first)},${esc(exit)},${esc(reason)},${esc(notes)},${esc(who)})`
+    INSERT INTO PiEnrollmentNotes (StudentId,ParentName,FirstPiDay,ExitDate,ExitReason,Notes,UpdatedBy)
+    VALUES (${id},${esc(parent)},${esc(first)},${esc(exit)},${esc(reason)},${esc(notes)},${esc(who)})`
             : `DELETE FROM PiEnrollmentNotes WHERE StudentId=${id}`);
         const r = runSQL(sql);
         if (!r.ok) return { status: 500, error: r.error };

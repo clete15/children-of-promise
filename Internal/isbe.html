@@ -6339,21 +6339,30 @@ function peCaption(typed, fallback, what) {
     return typed ? '<span class="pe-def typed">your entry is used</span>'
         : '<span class="pe-def">' + (fallback ? 'records say: ' + peEsc(fallback) : 'none on record') + '</span>';
 }
+// The parent's name says WHERE our records found it, or that they found none: the gap that
+// needs filling in is the one thing this column exists to show.
+function peParentCaption(typed, found, source) {
+    if (typed) return '<span class="pe-def typed">your entry is used</span>';
+    return found ? '<span class="pe-def">from ' + peEsc(source) + ': ' + peEsc(found) + '</span>'
+        : '<span class="pe-def" style="color:#b91c1c;font-weight:700;">not found in our records \u2014 type it</span>';
+}
 function renderPiEnrollDetails() {
     var body = document.getElementById('peBody');
     if (!peRows.length) { body.textContent = 'No PI children found.'; return; }
-    var html = '<table class="pe-table"><thead><tr><th>Child</th><th>First day in PI</th><th>Exit date</th>'
+    var html = '<table class="pe-table"><thead><tr><th>Child</th><th>Parent / guardian</th><th>First day in PI</th><th>Exit date</th>'
         + '<th>Exit reason</th><th>Notes</th><th></th></tr></thead><tbody>';
     var last = '';
     peRows.forEach(function (r) {
         if (r.status !== last) {
-            html += '<tr class="pe-sep"><td colspan="6">' + peEsc(r.status === 'Enrolled' ? 'Enrolled (Active tab)'
+            html += '<tr class="pe-sep"><td colspan="7">' + peEsc(r.status === 'Enrolled' ? 'Enrolled (Active tab)'
                 : r.status === 'Exited' ? 'Exited this fiscal year (Exited tab)' : r.status) + '</td></tr>';
             last = r.status;
         }
         var enrolled = r.status === 'Enrolled';
         html += '<tr data-id="' + peEsc(r.id) + '"><td><span class="pe-name">' + peEsc(r.name) + '</span>'
             + '<span class="pe-room">' + peEsc(r.room) + '</span></td>'
+            + '<td><input type="text" data-f="parentName" maxlength="200" value="' + peEsc(r.parentName) + '" placeholder="Parent / guardian name" aria-label="Parent or guardian, ' + peEsc(r.name) + '">'
+            + '<div data-cap="parentName">' + peParentCaption(r.parentName, r.defaultParent, r.parentSource) + '</div></td>'
             + '<td><input type="date" data-f="firstPiDay" value="' + peEsc(r.firstPiDay) + '" aria-label="First day in PI, ' + peEsc(r.name) + '">'
             + '<div data-cap="firstPiDay">' + peCaption(r.firstPiDay, r.defaultFirstDay) + '</div></td>'
             + '<td>' + (enrolled ? '<span class="pe-def">&mdash;</span>'
@@ -6373,7 +6382,7 @@ document.addEventListener('change', function (ev) {
     var tr = inp.closest('tr'), state = tr.querySelector('[data-state]');
     var val = function (f) { var el = tr.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
     var row = peRows.find(function (x) { return String(x.id) === tr.getAttribute('data-id'); });
-    var payload = { studentId: tr.getAttribute('data-id'), firstPiDay: val('firstPiDay'), exitDate: val('exitDate'),
+    var payload = { studentId: tr.getAttribute('data-id'), parentName: val('parentName'), firstPiDay: val('firstPiDay'), exitDate: val('exitDate'),
         exitReason: val('exitReason'), notes: val('notes') };
     state.className = 'pe-state'; state.textContent = 'Saving\u2026';
     apiFetch('/api/pi-enrollment-notes', { method: 'POST', body: JSON.stringify(payload) }).then(function (r) {
@@ -6382,7 +6391,9 @@ document.addEventListener('change', function (ev) {
         });
     }).then(function () {
         if (row) {
-            row.firstPiDay = payload.firstPiDay; row.exitDate = payload.exitDate; row.exitReason = payload.exitReason; row.notes = payload.notes;
+            row.parentName = payload.parentName; row.firstPiDay = payload.firstPiDay; row.exitDate = payload.exitDate; row.exitReason = payload.exitReason; row.notes = payload.notes;
+            var pcap = tr.querySelector('[data-cap="parentName"]');
+            if (pcap) pcap.innerHTML = peParentCaption(payload.parentName, row.defaultParent, row.parentSource);
             [['firstPiDay', row.defaultFirstDay], ['exitDate', row.defaultExit], ['exitReason', row.defaultReason]].forEach(function (p) {
                 var cap = tr.querySelector('[data-cap="' + p[0] + '"]');
                 if (cap) cap.innerHTML = peCaption(payload[p[0]], p[1]);
