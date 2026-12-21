@@ -658,10 +658,23 @@ function childCard(s) {
         ? '<span class="tf-out">' + outstanding + ' outstanding</span>'
         : '<span class="tf-out done">\u2713 all done</span>';
     var prog = (s.PFA_PI_na === 'PFA' || s.PFA_PI_na === 'PI') ? '<span class="tf-prog">' + s.PFA_PI_na + '</span>' : '';
+    // The enrolled (start) date, after the room, so a teacher can see at a glance how
+    // long a child has been here when judging which forms are due.
+    var enrolled = enrolledDateText(s.Start_Date);
     return '<div class="tf-child"><div class="tf-child-top">'
         + '<span class="tf-child-name">' + escapeHtml(s.Last_Name + ', ' + s.First_Name) + '</span>'
-        + prog + '<span class="tf-child-meta">' + escapeHtml(getRoomName(s.RoomNumber)) + '</span>'
+        + prog + '<span class="tf-child-meta">' + escapeHtml(getRoomName(s.RoomNumber))
+        + (enrolled ? ' &middot; Enrolled ' + escapeHtml(enrolled) : '') + '</span>'
         + status + '</div><div class="tf-chips">' + chips + '</div></div>';
+}
+/* Start_Date arrives however the enrollment row stored it (2026-08-18, 2026-08-18
+   00:00:00.000, or 8/18/2026). Show it as M/D/YYYY; anything unrecognised is shown as
+   stored rather than hidden, and a blank stays blank. */
+function enrolledDateText(v) {
+    var t = String(v == null ? '' : v).trim();
+    if (!t || t === 'NULL' || /^1900-01-01/.test(t)) return '';
+    var m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? (parseInt(m[2], 10) + '/' + parseInt(m[3], 10) + '/' + m[1]) : t;
 }
 function renderTeacher() {
     var body = document.getElementById('tfBody');
