@@ -742,7 +742,8 @@ async function checkConference() {
         var res = await fetch('/api/parent-portal/conference?code=' + encodeURIComponent(parentCode));
         var data = await res.json();
         var banner = document.getElementById('conferenceBanner');
-        if (data.active && data.meetUrl) {
+        // Only a real web link is a conference; anything else keeps the banner hidden.
+        if (data.active && /^https:\/\//i.test(String(data.meetUrl || ''))) {
             activeMeetUrl = data.meetUrl;
             banner.style.display = 'block';
         } else {

@@ -8542,16 +8542,24 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
         /* A conference counts as live for 2 hours after it is started, or until staff end
            it. Nothing used to end one, so a test call started weeks ago still told the
            parent "your teacher has started a video conference" every time they signed in. */
-        const sql = `SELECT c.MeetUrl FROM Conferences c
+        /* Read as rows, not as "any line of output": the text version took the FIRST
+           line sqlcmd printed as the meeting link, so a message or an error line also
+           read as an active conference and the banner never went away. Only a real
+           https link from a conference started in the last 2 hours counts. */
+        const r = runSQLRows(`SELECT TOP 1 c.MeetUrl, CONVERT(NVARCHAR(20), c.StartedAt, 120) AS StartedAt
+            FROM Conferences c
             JOIN ParentCodes pc ON c.StudentId=pc.StudentId
             WHERE pc.Code=${esc(code)} AND c.Active=1 AND c.StartedAt >= DATEADD(hour, -2, GETDATE())
-            ORDER BY c.StartedAt DESC`;
-        const r = runSQL(sql);
-        if (!r.ok) return sendJSON(res, 500, { error: r.error });
-        const lines = r.data.trim().split('\n')
-            .filter(l => l.trim() && !l.includes('rows affected') && !/^[-|]+$/.test(l.trim()));
-        if (!lines.length) return sendJSON(res, 200, { active: false });
-        return sendJSON(res, 200, { active: true, meetUrl: lines[0].trim() });
+            ORDER BY c.StartedAt DESC`);
+        if (!r.ok) {
+            // No Conferences table yet means no conference, not an error for a parent.
+            if (/Invalid object name/i.test(String(r.error || ''))) return sendJSON(res, 200, { active: false });
+            return sendJSON(res, 500, { error: r.error });
+        }
+        const row = r.rows[0];
+        const meetUrl = row ? String(row.MeetUrl || '').trim() : '';
+        if (!/^https:\/\//i.test(meetUrl)) return sendJSON(res, 200, { active: false });
+        return sendJSON(res, 200, { active: true, meetUrl: meetUrl, startedAt: row.StartedAt });
     }
 
     // GET program compliance data (internal - protected)
