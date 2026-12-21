@@ -550,16 +550,25 @@
         .pe-table { width:100%;border-collapse:collapse;font-size:0.78rem;color:#0f172a; }
         .pe-table th { text-align:left;font-size:0.68rem;text-transform:uppercase;letter-spacing:0.05em;color:#1e3a8a;
                        padding:6px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap; }
-        .pe-table td { padding:7px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top; }
+        .pe-table td { padding:7px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top; }
+        /* The page's dark-theme table striping reached into this white card and painted every
+           other row navy, with dark text on top: unreadable. Pin the card's own light rows. */
+        .pe-table tbody tr, .pe-table tbody tr:nth-child(odd), .pe-table tbody tr:nth-child(even) { background:#fff !important; }
+        .pe-table tbody tr:nth-child(even):not(.pe-sep) td { background:#f8fafc !important; }
+        .pe-table tbody tr:hover:not(.pe-sep) td { background:#eef2ff !important; }
+        .pe-table td, .pe-table td * { color:#0f172a; }
+        .pe-table input.pe-from-record { background:#f0fdf4;border-color:#bbf7d0; }
         .pe-table tr.pe-sep td { background:#f8fafc;font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#64748b; }
         .pe-table input { width:100%;box-sizing:border-box;padding:5px 7px;font:inherit;font-size:0.78rem;color:#0f172a;
                           background:#fff;border:1px solid #cbd5e1;border-radius:6px; }
         .pe-table input:focus { outline:none;border-color:#2563eb; }
         .pe-table input:disabled { background:#f1f5f9;color:#94a3b8; }
-        .pe-name { font-weight:700;white-space:nowrap; }
-        .pe-room { display:block;font-size:0.66rem;font-weight:500;color:#64748b; }
-        .pe-def { margin-top:2px;font-size:0.64rem;color:#64748b; }
-        .pe-def.typed { color:#166534;font-weight:700; }
+        .pe-name { font-weight:800;white-space:nowrap;color:#0f172a !important;font-size:0.82rem; }
+        .pe-room { display:block;font-size:0.68rem;font-weight:500;color:#475569 !important; }
+        .pe-def { margin-top:2px;font-size:0.66rem;color:#475569 !important; }
+        .pe-def.typed { color:#1d4ed8 !important;font-weight:700; }
+        .pe-def.rec { color:#166534 !important; }
+        .pe-def.miss { color:#b91c1c !important;font-weight:700; }
         .pe-state { font-size:0.7rem;font-weight:700;white-space:nowrap;min-width:64px; }
         .pe-state.ok { color:#166534; } .pe-state.err { color:#b91c1c; }
         .pi-enroll-msg { padding:8px 20px;font-size:0.74rem;font-weight:600;line-height:1.5;white-space:pre-line;
@@ -874,8 +883,9 @@
         </div>
         <div class="pi-modal-body">
             <p class="pe-note">The spreadsheet fills itself from our records. These are the parts our records cannot know.
-                Anything you type is saved as you leave the box and goes into every download; leave a box empty to use what the
-                records say (shown under each box).</p>
+                Each box already shows what the spreadsheet will print. Green boxes come from our records; edit one to
+                override it, and your entry is saved as you leave the box and goes into every download. Clear a box to go back
+                to the records. Red means our records have nothing, so type it.</p>
             <div id="peBody">Loading&hellip;</div>
         </div>
     </div>
@@ -6350,16 +6360,36 @@ function openPiEnrollDetails() {
         body.textContent = 'Could not load the details: ' + e.message;
     });
 }
-function peCaption(typed, fallback, what) {
-    return typed ? '<span class="pe-def typed">your entry is used</span>'
-        : '<span class="pe-def">' + (fallback ? 'records say: ' + peEsc(fallback) : 'none on record') + '</span>';
+/* Each box opens holding what the spreadsheet will actually print: your entry if you made
+   one, otherwise what our records say (tinted green). Edit it to override. Saving a value
+   that matches the records stores NO override, so the record keeps feeding the sheet and a
+   later correction in the records still flows through. Clearing a box goes back to the
+   record value. */
+function peShown(typed, fallback, isDate) {
+    if (typed) return typed;
+    if (!fallback) return '';
+    // A date box only takes YYYY-MM-DD; a record date in another style stays in the caption.
+    return (isDate && !/^\d{4}-\d{2}-\d{2}$/.test(fallback)) ? '' : fallback;
+}
+function peCaption(typed, fallback) {
+    if (typed && typed !== fallback) return '<span class="pe-def typed">your entry is used</span>'
+        + (fallback ? '<span class="pe-def"> \u00b7 records say ' + peEsc(fallback) + '</span>' : '');
+    return fallback ? '<span class="pe-def rec">from our records \u2014 edit to change</span>'
+        : '<span class="pe-def">none on record</span>';
 }
 // The parent's name says WHERE our records found it, or that they found none: the gap that
 // needs filling in is the one thing this column exists to show.
 function peParentCaption(typed, found, source) {
-    if (typed) return '<span class="pe-def typed">your entry is used</span>';
-    return found ? '<span class="pe-def">from ' + peEsc(source) + ': ' + peEsc(found) + '</span>'
-        : '<span class="pe-def" style="color:#b91c1c;font-weight:700;">not found in our records \u2014 type it</span>';
+    if (typed && typed !== found) return '<span class="pe-def typed">your entry is used</span>'
+        + (found ? '<span class="pe-def"> \u00b7 ' + peEsc(source) + ' says ' + peEsc(found) + '</span>' : '');
+    return found ? '<span class="pe-def rec">from ' + peEsc(source) + ' \u2014 edit to change</span>'
+        : '<span class="pe-def miss">not found in our records \u2014 type it</span>';
+}
+// The input's attributes: shown value, plus the green tint when it is the record's value.
+function peVal(typed, fallback, isDate) {
+    var v = peShown(typed, fallback, isDate);
+    var rec = v && !(typed && typed !== fallback);
+    return ' value="' + peEsc(v) + '"' + (rec ? ' class="pe-from-record"' : '');
 }
 function renderPiEnrollDetails() {
     var body = document.getElementById('peBody');
@@ -6376,15 +6406,15 @@ function renderPiEnrollDetails() {
         var enrolled = r.status === 'Enrolled';
         html += '<tr data-id="' + peEsc(r.id) + '"><td><span class="pe-name">' + peEsc(r.name) + '</span>'
             + '<span class="pe-room">' + peEsc(r.room) + '</span></td>'
-            + '<td><input type="text" data-f="parentName" maxlength="200" value="' + peEsc(r.parentName) + '" placeholder="Parent / guardian name" aria-label="Parent or guardian, ' + peEsc(r.name) + '">'
+            + '<td><input type="text" data-f="parentName" maxlength="200"' + peVal(r.parentName, r.defaultParent) + ' placeholder="Parent / guardian name" aria-label="Parent or guardian, ' + peEsc(r.name) + '">'
             + '<div data-cap="parentName">' + peParentCaption(r.parentName, r.defaultParent, r.parentSource) + '</div></td>'
-            + '<td><input type="date" data-f="firstPiDay" value="' + peEsc(r.firstPiDay) + '" aria-label="First day in PI, ' + peEsc(r.name) + '">'
+            + '<td><input type="date" data-f="firstPiDay"' + peVal(r.firstPiDay, r.defaultFirstDay, true) + ' aria-label="First day in PI, ' + peEsc(r.name) + '">'
             + '<div data-cap="firstPiDay">' + peCaption(r.firstPiDay, r.defaultFirstDay) + '</div></td>'
             + '<td>' + (enrolled ? '<span class="pe-def">&mdash;</span>'
-                : '<input type="date" data-f="exitDate" value="' + peEsc(r.exitDate) + '" aria-label="Exit date, ' + peEsc(r.name) + '">'
+                : '<input type="date" data-f="exitDate"' + peVal(r.exitDate, r.defaultExit, true) + ' aria-label="Exit date, ' + peEsc(r.name) + '">'
                   + '<div data-cap="exitDate">' + peCaption(r.exitDate, r.defaultExit) + '</div>') + '</td>'
             + '<td>' + (enrolled ? '<span class="pe-def">&mdash;</span>'
-                : '<input type="text" data-f="exitReason" maxlength="200" value="' + peEsc(r.exitReason) + '" placeholder="Aged out, moved, ..." aria-label="Exit reason, ' + peEsc(r.name) + '">'
+                : '<input type="text" data-f="exitReason" maxlength="200"' + peVal(r.exitReason, r.defaultReason) + ' placeholder="Aged out, moved, ..." aria-label="Exit reason, ' + peEsc(r.name) + '">'
                   + '<div data-cap="exitReason">' + peCaption(r.exitReason, r.defaultReason) + '</div>') + '</td>'
             + '<td><input type="text" data-f="notes" maxlength="1000" value="' + peEsc(r.notes) + '" placeholder="e.g. re-enrolled 2026-01-05" aria-label="Notes, ' + peEsc(r.name) + '"></td>'
             + '<td><span class="pe-state" data-state></span></td></tr>';
@@ -6395,8 +6425,15 @@ document.addEventListener('change', function (ev) {
     var inp = ev.target;
     if (!inp || !inp.matches || !inp.matches('#peBody input[data-f]')) return;
     var tr = inp.closest('tr'), state = tr.querySelector('[data-state]');
-    var val = function (f) { var el = tr.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
     var row = peRows.find(function (x) { return String(x.id) === tr.getAttribute('data-id'); });
+    // What the records say for each box. A box still holding exactly that is NOT an override.
+    var defaults = row ? { parentName: row.defaultParent, firstPiDay: row.defaultFirstDay,
+        exitDate: row.defaultExit, exitReason: row.defaultReason } : {};
+    var val = function (f) {
+        var el = tr.querySelector('[data-f="' + f + '"]');
+        var v = el ? el.value.trim() : '';
+        return (v && defaults[f] && v === String(defaults[f]).trim()) ? '' : v;
+    };
     var payload = { studentId: tr.getAttribute('data-id'), parentName: val('parentName'), firstPiDay: val('firstPiDay'), exitDate: val('exitDate'),
         exitReason: val('exitReason'), notes: val('notes') };
     state.className = 'pe-state'; state.textContent = 'Saving\u2026';
@@ -6412,6 +6449,16 @@ document.addEventListener('change', function (ev) {
             [['firstPiDay', row.defaultFirstDay], ['exitDate', row.defaultExit], ['exitReason', row.defaultReason]].forEach(function (p) {
                 var cap = tr.querySelector('[data-cap="' + p[0] + '"]');
                 if (cap) cap.innerHTML = peCaption(payload[p[0]], p[1]);
+            });
+            // Re-show each box as the sheet will print it: a cleared box falls back to the
+            // record value, and the green tint marks which boxes are the records' values.
+            [['parentName', row.defaultParent, false], ['firstPiDay', row.defaultFirstDay, true],
+             ['exitDate', row.defaultExit, true], ['exitReason', row.defaultReason, false]].forEach(function (p) {
+                var el = tr.querySelector('[data-f="' + p[0] + '"]');
+                if (!el) return;
+                var shown = peShown(payload[p[0]], p[1], p[2]);
+                if (el.value.trim() !== shown) el.value = shown;
+                el.classList.toggle('pe-from-record', !!shown && !payload[p[0]]);
             });
         }
         state.className = 'pe-state ok'; state.textContent = '\u2713 Saved';

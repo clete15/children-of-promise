@@ -15,6 +15,7 @@
      5. a PI form signed or shared with the parent  (Family Assessment, Goal Plan, Transition
                                                      Plan, Screening Results "shared with")
      6. an application matched on child name only   (flagged CHECK in the preview)
+   Above all of these: STAFF ANSWERS, typed into the list in section 0 (search "STAFF ANSWERS").
    Rejected as names: anything starting "data:" (a drawn signature image), fewer than 3
    characters, and placeholders such as n/a, none, parent, mom, dad, test.
 
@@ -199,6 +200,27 @@ EXEC(N'INSERT INTO #names (StudentId, Pri, Source, ParentName) SELECT StudentId,
        FROM dbo.PIScreeningResultsShared WHERE StudentId IN (SELECT StudentId FROM #need)
         AND NULLIF(LTRIM(RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(SharedWith,''''))),''''), ParentSignature, N''''))),'''') IS NOT NULL;');
 
+/* 0. STAFF ANSWERS (Dec 2026). These beat every record above. One row per child, matched on
+   the child's name in either order (Kinley's record has first and last swapped), ignoring
+   case, spaces and apostrophes. Children with the same parent name land in ONE family.
+     - Ja'Kai and Andre Robinson: the same mom. Andre's records name her Jada Williams, so
+       Ja'Kai uses that name too and joins Andre's family if he already has one.
+     - Kinley and Cole Behrmann: brother and sister, mom Courtney. Her surname was not
+       given; Behrmann is assumed. Change it below before running @Apply = 1 if it differs.
+   A child who already has a parent on their family record is not touched (see #need). */
+DECLARE @StaffAnswers TABLE (ChildKey NVARCHAR(200), ParentName NVARCHAR(200));
+INSERT INTO @StaffAnswers (ChildKey, ParentName) VALUES
+    (N'jakairobinson',  N'Jada Williams'),
+    (N'andrerobinson',  N'Jada Williams'),
+    (N'kinleybehrmann', N'Courtney Behrmann'),
+    (N'colebehrmann',   N'Courtney Behrmann');
+INSERT INTO #names (StudentId, Pri, Source, ParentName, SeenAt)
+SELECT n.StudentId, 0, N'Staff answer (Dec 2026)', a.ParentName, GETDATE()
+FROM #need n
+JOIN @StaffAnswers a
+  ON a.ChildKey = REPLACE(REPLACE(LOWER(n.First_Name + n.Last_Name), N'''', N''), N' ', N'')
+  OR a.ChildKey = REPLACE(REPLACE(LOWER(n.Last_Name + n.First_Name), N'''', N''), N' ', N'');
+
 /* Not a name: a drawn signature, too short, no letters, or a placeholder. */
 DELETE FROM #names
 WHERE ParentName IS NULL OR ParentName LIKE N'data:%' OR LEN(LTRIM(RTRIM(ParentName))) < 3
@@ -243,8 +265,9 @@ SELECT N'NO NAME FOUND', n.StudentId, LEFT(n.Child,40), n.Program, n.Active
 FROM #need n WHERE NOT EXISTS (SELECT 1 FROM #pick p WHERE p.StudentId = n.StudentId)
 ORDER BY n.Active DESC, n.Program, n.Child;
 
--- Totals: children needing a parent | names found | by source | families
+-- Totals: children needing a parent | names found | staff answers | by source | families
 SELECT N'TOTALS', (SELECT COUNT(*) FROM #need) AS NeedParent, (SELECT COUNT(*) FROM #pick) AS NameFound,
+       (SELECT COUNT(*) FROM #pick WHERE Pri = 0) AS FromStaffAnswers,
        (SELECT COUNT(*) FROM #pick WHERE Pri = 1) AS FromInterview, (SELECT COUNT(*) FROM #pick WHERE Pri = 2) AS FromApplication,
        (SELECT COUNT(*) FROM #pick WHERE Pri = 3) AS FromPermissionSlip, (SELECT COUNT(*) FROM #pick WHERE Pri = 4) AS FromESignature,
        (SELECT COUNT(*) FROM #pick WHERE Pri = 5) AS FromPiForms, (SELECT COUNT(*) FROM #pick WHERE Pri = 6) AS NameOnlyCheck,
