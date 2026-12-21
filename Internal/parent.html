@@ -195,7 +195,7 @@
                 <div class="child-name" id="pChildName"></div>
                 <div class="child-detail" id="pChildDetail"></div>
                 <a href="#" onclick="event.preventDefault();useDifferentCode()"
-                   style="display:inline-block;margin-top:4px;font-size:0.72rem;color:#2563eb;">Not your child? Use a different code</a>
+                   style="display:inline-block;margin-top:4px;font-size:0.72rem;color:#2563eb;">Sign out / use a different code</a>
             </div>
         </div>
         <div class="form-list" id="formList">
@@ -371,7 +371,8 @@ async function parentLogin() {
             if (parentInterviewSource.source === 'scan' || parentInterviewSource.source === 'electronic') {
                 trackingStatus.ParentInterview = true;
             }
-            localStorage.setItem('copParentCode', code);
+            // The code is NOT remembered: a shared or office computer must not reopen a
+            // child's forms (with family details) for whoever sits down next.
             err.style.display = 'none';
             showForms();
         } else {
@@ -752,11 +753,10 @@ setInterval(function() {
     if (parentCode) checkConference();
 }, 15000);
 
-/* Forget the remembered code and go back to the code screen. A family with two children
-   has a code per child, and a shared or office computer remembers the last one, so
-   without this the page always reopened on the same child. */
+/* Sign out: back to the code screen, e.g. a family with two children switching to the
+   other child's code. */
 function useDifferentCode() {
-    localStorage.removeItem('copParentCode');
+    try { localStorage.removeItem('copParentCode'); } catch (e) { /* nothing stored */ }
     parentCode = '';      // also stops the conference poll
     document.getElementById('codeInput').value = '';
     document.getElementById('formsCard').style.display = 'none';
@@ -764,14 +764,10 @@ function useDifferentCode() {
     document.getElementById('codeInput').focus();
 }
 
-// Check if code stored in localStorage
-(function() {
-    var saved = localStorage.getItem('copParentCode');
-    if (saved) {
-        document.getElementById('codeInput').value = saved;
-        parentLogin();
-    }
-})();
+/* No saved sign-in. Earlier versions kept the last code in localStorage and signed straight
+   back in, so any browser that ever opened a child's forms reopened them for the next
+   person. Clear what those versions left behind; every visit now starts at the code screen. */
+try { localStorage.removeItem('copParentCode'); } catch (e) { /* storage unavailable */ }
 </script>
 </body>
 </html>

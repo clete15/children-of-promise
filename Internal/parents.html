@@ -117,6 +117,10 @@ window.addEventListener('unhandledrejection', function (e) {
    "Loading students…". Use a page-specific name instead. */
 let ppStudents = [];
 let selectedId = null;
+/* studentId -> the parent code on file. Read once with the roster, so selecting a child
+   shows their code straight away instead of behind a popup. null = could not be read. */
+let ppCodes = null;
+let ppCodesError = '';
 
 function esc(v) {
     return String(v == null ? '' : v)
@@ -192,9 +196,9 @@ function renderDetail() {
 
         <div class="pp-section">
             <h3>Parent access code</h3>
-            <p>Generate a code the parent enters at <strong>childrenofpromisedaycare.com/parent</strong> to reach
-               their child's portal and sign forms. Generating a new code invalidates the previous one.</p>
-            <button class="pp-btn" onclick="generateParentCode()">🔑 Generate / view code</button>
+            <p>The parent goes to <strong>childrenofpromisedaycare.com/parent</strong> and enters this code to
+               reach their child's forms. Each child has their own code.</p>
+            ${codeBlock(s)}
         </div>
 
         <div class="pp-section">
@@ -210,39 +214,66 @@ function renderDetail() {
         </div>`;
 }
 
-async function generateParentCode() {
+/* The code panel for a child: the code itself in large type with Copy, or a button to
+   make one. Replacing an existing code is a separate, confirmed action, because the old
+   code stops working the moment a new one is made. */
+function codeBlock(s) {
+    if (ppCodes === null) {
+        return '<p style="color:#b91c1c;font-weight:700;">Could not read the parent codes: ' + esc(ppCodesError || 'unknown error')
+            + '. Parent codes need a centre administrator sign-in.</p>';
+    }
+    const code = ppCodes[String(s.Id)];
+    if (!code) {
+        return '<p><strong>No code yet.</strong></p>'
+            + '<button class="pp-btn" onclick="makeParentCode(false)">🔑 Make a code</button>';
+    }
+    return '<div style="margin:2px 0 12px;">Code: <span class="pp-code" id="ppCodeValue">' + esc(code) + '</span> '
+        + '<button class="pp-btn" style="margin-left:8px;padding:5px 12px;" onclick="copyParentCode()">Copy</button>'
+        + '<span id="ppCopyMsg" style="margin-left:8px;font-size:0.78rem;color:var(--sp-muted);"></span></div>'
+        + '<button class="pp-btn" onclick="makeParentCode(true)">↻ Make a new code</button>'
+        + '<span style="margin-left:10px;font-size:0.76rem;color:var(--sp-muted);">The current code stops working.</span>';
+}
+
+function copyParentCode() {
+    const el = document.getElementById('ppCodeValue');
+    const msg = document.getElementById('ppCopyMsg');
+    if (!el) return;
+    const done = () => { if (msg) msg.textContent = 'Copied'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(el.textContent).then(done, () => { if (msg) msg.textContent = 'Select and copy it by hand'; });
+    } else if (msg) msg.textContent = 'Select and copy it by hand';
+}
+
+async function loadCodes() {
+    try {
+        const res = await apiFetch('/api/parent-codes');
+        if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'not authorised (HTTP ' + res.status + ')' : 'HTTP ' + res.status);
+        const codes = await res.json();
+        if (!Array.isArray(codes)) throw new Error((codes && codes.error) || 'unexpected reply');
+        ppCodes = {};
+        codes.forEach(c => { if (c && c.StudentId && c.Code) ppCodes[String(c.StudentId)] = String(c.Code).trim(); });
+    } catch (e) {
+        ppCodes = null;
+        ppCodesError = e && e.message ? e.message : String(e);
+    }
+}
+
+async function makeParentCode(replacing) {
     const s = selected();
     if (!s || !s.Id) { showNotification('Select a child first', 'error'); return; }
+    if (replacing && !confirm('Make a NEW code for ' + s.First_Name + ' ' + s.Last_Name + '?\n\n'
+        + 'The current code stops working immediately. Only do this if the family has lost it '
+        + 'or someone else has it.')) return;
     try {
-        const existRes = await apiFetch('/api/parent-codes');
-        const codes = await existRes.json();
-        const existing = Array.isArray(codes) ? codes.find(c => String(c.StudentId) === String(s.Id)) : null;
-        if (existing) {
-            const regenerate = confirm(
-                'Parent code for ' + s.First_Name + ' ' + s.Last_Name + ':\n\n' +
-                '    ' + existing.Code + '\n\n' +
-                'Share this with the parent. They go to:\n' +
-                'childrenofpromisedaycare.com/parent\n\n' +
-                'Click OK to generate a NEW code (invalidates the old one)\n' +
-                'Click Cancel to keep the current code.'
-            );
-            if (!regenerate) return;
-        }
         const res = await apiFetch('/api/parent-codes', {
             method: 'POST', body: JSON.stringify({ studentId: s.Id })
         });
         const data = await res.json();
-        if (data.success) {
-            alert(
-                'Parent code for ' + s.First_Name + ' ' + s.Last_Name + ':\n\n' +
-                '    ' + data.code + '\n\n' +
-                'Give this to the parent. They visit:\n' +
-                'childrenofpromisedaycare.com/parent\n' +
-                'and enter the code to sign forms.'
-            );
-        } else {
-            showNotification('Failed to generate code: ' + (data.error || ''), 'error');
-        }
+        if (!data.success) { showNotification('Could not make a code: ' + (data.error || ''), 'error'); return; }
+        if (ppCodes === null) ppCodes = {};
+        ppCodes[String(s.Id)] = data.code;
+        renderDetail();
+        showNotification('Code ready for ' + s.First_Name + ': ' + data.code, 'success');
     } catch (e) { showNotification('Error: ' + e.message, 'error'); }
 }
 
@@ -280,6 +311,7 @@ async function load() {
                 || String(a.First_Name || '').localeCompare(String(b.First_Name || '')));
         buildRoomFilter();
         renderList();
+        await loadCodes();
     } catch (e) {
         document.getElementById('ppList').innerHTML = '';
         body.innerHTML = '<div class="pp-empty">Could not load students: ' + esc(e && e.message ? e.message : e) + '</div>';
