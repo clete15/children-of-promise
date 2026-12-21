@@ -194,6 +194,8 @@
             <div>
                 <div class="child-name" id="pChildName"></div>
                 <div class="child-detail" id="pChildDetail"></div>
+                <a href="#" onclick="event.preventDefault();useDifferentCode()"
+                   style="display:inline-block;margin-top:4px;font-size:0.72rem;color:#2563eb;">Not your child? Use a different code</a>
             </div>
         </div>
         <div class="form-list" id="formList">
@@ -749,6 +751,18 @@ function joinConference() {
 setInterval(function() {
     if (parentCode) checkConference();
 }, 15000);
+
+/* Forget the remembered code and go back to the code screen. A family with two children
+   has a code per child, and a shared or office computer remembers the last one, so
+   without this the page always reopened on the same child. */
+function useDifferentCode() {
+    localStorage.removeItem('copParentCode');
+    parentCode = '';      // also stops the conference poll
+    document.getElementById('codeInput').value = '';
+    document.getElementById('formsCard').style.display = 'none';
+    document.getElementById('loginCard').style.display = '';
+    document.getElementById('codeInput').focus();
+}
 
 // Check if code stored in localStorage
 (function() {
