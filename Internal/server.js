@@ -8236,7 +8236,20 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
                      ORDER BY ISNULL(UpdatedAt,CreatedAt) DESC,Id DESC`,
                     parentInterviewEnsureSQL());
                 if (!saved.ok) return sendJSON(res, 500, { error: saved.error });
-                if (saved.rows.length) interview = { source: 'electronic', record: saved.rows[0] };
+                if (saved.rows.length) {
+                    /* A saved interview is only SIGNED when a parent signature is on it
+                       (typed/portal-signed into the row, or drawn on the pad). Same rule as
+                       the staff pages' green pill. Without it every unsigned draft read
+                       "Signed" here, so a parent would think there was nothing left to do. */
+                    const sig = runSQLRows(
+                        `SELECT (SELECT COUNT(*) FROM ParentInterviews WHERE StudentId=${parseInt(student.Id)}
+                                   AND NULLIF(LTRIM(RTRIM(CAST(ISNULL(ParentSignature,'') AS NVARCHAR(MAX)))),'') IS NOT NULL)
+                              + (SELECT COUNT(*) FROM ChildSignatures WHERE StudentId=${parseInt(student.Id)}
+                                   AND FormField='ParentInterview' AND Role='parent') AS N`,
+                        childSignatureEnsureSQL());
+                    const signed = !!(sig.ok && sig.rows.length && parseInt(sig.rows[0].N, 10) > 0);
+                    interview = { source: 'electronic', record: saved.rows[0], signed: signed };
+                }
             }
 
             sendJSON(res, 200, { success: true, student, tracking, preEnroll, interview });

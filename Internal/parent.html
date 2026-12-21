@@ -343,6 +343,7 @@
 let parentStudent = null;
 let parentCode = '';
 let trackingStatus = {};
+let parentInterviewDraft = false;   // a saved interview with no parent signature yet
 // A saved electronic interview, or the authoritative uploaded scan source returned by
 // login. Scan wins, so the parent is never asked to create a second interview.
 let parentInterviewSaved = null;
@@ -368,9 +369,13 @@ async function parentLogin() {
             parentInterviewSource = data.interview || { source: 'none' };
             parentInterviewSaved = parentInterviewSource.source === 'electronic'
                 ? (parentInterviewSource.record || null) : null;
-            if (parentInterviewSource.source === 'scan' || parentInterviewSource.source === 'electronic') {
-                trackingStatus.ParentInterview = true;
-            }
+            /* Signed = an uploaded signed scan, or a saved interview with a parent
+               signature. A saved but unsigned draft is "In progress", and the office's
+               checkbox alone does not count, so a parent is never told it is done when
+               their signature is still missing. */
+            trackingStatus.ParentInterview = parentInterviewSource.source === 'scan'
+                || (parentInterviewSource.source === 'electronic' && !!parentInterviewSource.signed);
+            parentInterviewDraft = parentInterviewSource.source === 'electronic' && !parentInterviewSource.signed;
             // The code is NOT remembered: a shared or office computer must not reopen a
             // child's forms (with family details) for whoever sits down next.
             err.style.display = 'none';
@@ -433,11 +438,13 @@ function renderFormList() {
 
     html += forms.map(function(f) {
         const signed = trackingStatus[f.key];
+        // A started-but-unsigned Parent Interview: show it as in progress, to finish and sign.
+        const draft = f.key === 'ParentInterview' && !signed && parentInterviewDraft;
         const statusClass = signed ? 'signed' : 'pending';
-        const statusText = signed ? 'Signed' : 'Pending';
+        const statusText = signed ? 'Signed' : (draft ? 'In progress \u2014 not signed' : 'Pending');
         const btnText = f.key === 'ParentInterview' && parentInterviewSource.source === 'scan'
             ? 'View signed interview'
-            : (signed ? 'View / Update' : 'Review & Sign');
+            : (signed ? 'View / Update' : (draft ? 'Finish & Sign' : 'Review & Sign'));
         return '<div class="form-item">' +
             '<div class="form-item-header">' +
                 '<span class="form-item-title">' + f.title + '</span>' +
