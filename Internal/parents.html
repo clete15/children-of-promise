@@ -293,6 +293,10 @@ async function endConference() {
 function startConference() {
     const s = selected();
     if (!s || !s.Id) { showNotification('Select a child first', 'error'); return; }
+    // Asked first: a stray click here tells the family "your teacher has started a video
+    // conference" on their portal for the next 2 hours (Raelynn Neely, Dec 2026).
+    if (!confirm('Start a video conference with ' + s.First_Name + ' ' + s.Last_Name + '\u2019s family now?\n\n'
+        + 'Their parent portal will show a "Join Video Call" banner for 2 hours, or until you click End conference.')) return;
     const roomName = 'CofP-' + String(s.Last_Name || '').replace(/[^a-zA-Z]/g, '') + '-' + s.Id + '-' + new Date().toISOString().split('T')[0];
     const meetUrl = 'https://meet.jit.si/' + roomName;
     apiFetch('/api/conference', {
