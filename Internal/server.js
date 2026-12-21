@@ -10844,6 +10844,17 @@ GO
        typed over it (exit reason, notes, a corrected first day in PI, an exit date for a
        child who left before dates were recorded). Saved in PiEnrollmentNotes so every
        download includes them. Centre admin, like the download itself. */
+    /* GET /api/pi-first-days -> { firstDays: { studentId: 'YYYY-MM-DD' } }: the first day in
+       PI typed on Spreadsheet details, so Child Files shows the same enrolled date the
+       spreadsheet prints. Dates only, no names, so any signed-in staff may read it. */
+    if (req.method === 'GET' && url === '/api/pi-first-days') {
+        if (!checkClassroomAuth(req, res)) return;
+        let out;
+        try { out = piEnrollmentSheet.firstDays(); }
+        catch (e) { return sendJSON(res, 500, { error: 'Could not read the typed first days: ' + e.message }); }
+        if (!out.ok) return sendJSON(res, 500, { error: out.error });
+        return sendJSON(res, 200, { firstDays: out.map });
+    }
     if (req.method === 'GET' && url.startsWith('/api/pi-enrollment-review')) {
         if (!checkAuth(req, res)) return;
         const qs = new URLSearchParams(req.url.split('?')[1] || '');

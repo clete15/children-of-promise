@@ -365,6 +365,8 @@
 
 // ── Shared state ──
 var students = [];
+// studentId -> first day in PI typed on the PI Enrollment Spreadsheet details screen.
+var FIRST_DAYS = {};
 var classrooms = [];
 var activeYear = '';
 var activeTab = 'admin';   // Administrative is the default (leftmost) subset.
@@ -660,11 +662,16 @@ function childCard(s) {
     var prog = (s.PFA_PI_na === 'PFA' || s.PFA_PI_na === 'PI') ? '<span class="tf-prog">' + s.PFA_PI_na + '</span>' : '';
     // The enrolled (start) date, after the room, so a teacher can see at a glance how
     // long a child has been here when judging which forms are due.
-    var enrolled = enrolledDateText(s.Start_Date);
+    // Same rule as the PI Enrollment Spreadsheet: a first day typed on its details screen
+    // wins, else the centre start date. A child with neither is flagged, not left blank.
+    var enrolled = enrolledDateText(FIRST_DAYS[String(s.Id)] || s.Start_Date);
+    var enrolledHtml = enrolled
+        ? ' &middot; Enrolled ' + escapeHtml(enrolled)
+        : ' &middot; <span class="tf-flag" title="No start date on this child\u2019s enrollment record. Add it on the Enrollment (EMS) page.">no enrolled date</span>';
     return '<div class="tf-child"><div class="tf-child-top">'
         + '<span class="tf-child-name">' + escapeHtml(s.Last_Name + ', ' + s.First_Name) + '</span>'
         + prog + '<span class="tf-child-meta">' + escapeHtml(getRoomName(s.RoomNumber))
-        + (enrolled ? ' &middot; Enrolled ' + escapeHtml(enrolled) : '') + '</span>'
+        + enrolledHtml + '</span>'
         + status + '</div><div class="tf-chips">' + chips + '</div></div>';
 }
 /* Start_Date arrives however the enrollment row stored it (2026-08-18, 2026-08-18
@@ -674,7 +681,9 @@ function enrolledDateText(v) {
     var t = String(v == null ? '' : v).trim();
     if (!t || t === 'NULL' || /^1900-01-01/.test(t)) return '';
     var m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    return m ? (parseInt(m[2], 10) + '/' + parseInt(m[3], 10) + '/' + m[1]) : t;
+    if (m) return parseInt(m[2], 10) + '/' + parseInt(m[3], 10) + '/' + m[1];
+    var us = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);   // 8/18/2026, with or without a time
+    return us ? (parseInt(us[1], 10) + '/' + parseInt(us[2], 10) + '/' + us[3]) : t;
 }
 function renderTeacher() {
     var body = document.getElementById('tfBody');
@@ -1382,6 +1391,15 @@ async function init() {
         document.getElementById('tfBody').innerHTML = '<div class="cf-empty">Could not load the roster: ' + escapeHtml(e.message) + '</div>';
         return;
     }
+    /* Typed first days in PI (Spreadsheet details), so the enrolled date on each card
+       matches the PI Enrollment Spreadsheet. Display only: a failed read leaves the
+       centre start date in use and says so in the console, it never blocks the page. */
+    try {
+        var fdRes = await apiFetch('/api/pi-first-days');
+        var fd = fdRes.ok ? await fdRes.json() : null;
+        if (fd && fd.firstDays) FIRST_DAYS = fd.firstDays;
+        else console.warn('[Child Files] typed first days not read; showing centre start dates only');
+    } catch (e) { console.warn('[Child Files] typed first days not read:', e && e.message); }
     // Build the room sidebar up front (with enrolled counts); loadAdmin refreshes it
     // once the "need docs" data is in. Administrative is the default open subset.
     buildRoomSidebar();

@@ -521,7 +521,22 @@ ELSE
         return { ok: true };
     }
 
-    return { generate, review, saveNote };
+    /* The first day in PI that staff typed on the Spreadsheet details screen, per child:
+       { studentId: 'YYYY-MM-DD' }. Child Files shows the same enrolled date the
+       spreadsheet prints (typed first day, else the centre start date), so it reads it
+       from here rather than keeping its own copy of the rule's inputs. */
+    function firstDays() {
+        const n = readNotes();
+        if (!n.ok) return n;
+        const map = {};
+        Object.keys(n.map).forEach(id => {
+            const d = clean(n.map[id].FirstPiDay);
+            if (EH.isIsoDate(d)) map[id] = d;
+        });
+        return { ok: true, map };
+    }
+
+    return { generate, review, saveNote, firstDays };
 };
 module.exports.buildWorkbook = buildWorkbook;
 module.exports.readZip = readZip;
