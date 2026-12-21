@@ -2864,6 +2864,27 @@ function wireClassroom() {
     const sel = document.getElementById('clsRoom');
     if (sel) sel.addEventListener('change', () => {
         activeClsRoom = sel.value;
+        /* Picking a room picks its teacher: the staff chooser at the top and the name card
+           follow, so the page never shows Paige's record over another room's children.
+           The room's teacher is the active staff member linked to it as their main room
+           (RoomNumber), else as their part-time room (SecondaryRoomNumber) — the same
+           links roomTeacherCaptions() uses on the server. Only where there IS a chooser
+           (a centre admin); a teacher's own page has none and stays theirs. A room with
+           no linked teacher leaves the person as they are. */
+        const staffSel = $('spStaff');
+        const live = STAFF.filter(isStaffActive);
+        const linked = f => live.find(x => String(x[f] == null ? '' : x[f]).trim() === String(sel.value));
+        const teacher = linked('RoomNumber') || linked('SecondaryRoomNumber');
+        if (teacher && current && String(teacher.Id) !== String(current.Id)
+            && staffSel && staffSel.tagName === 'SELECT'
+            && Array.prototype.some.call(staffSel.options, o => o.value === String(teacher.Id))) {
+            staffSel.value = String(teacher.Id);
+            current = teacher;
+            schState = 'idle';           // My Schedule is per person
+            render();                    // keeps activeClsRoom: every room is in the picker
+            loadFiles(current.Id);
+            return;
+        }
         renderClassroomPanel();
     });
     document.querySelectorAll('#sppanel_classroom [data-act]').forEach(a => {

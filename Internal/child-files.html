@@ -103,6 +103,7 @@
             text-decoration:none;cursor:pointer;transition:background 0.15s,border-color 0.15s; }
         a.tf-chip:hover { background:var(--sp-accent-soft);border-color:var(--sp-accent); }
         .tf-chip.done { background:var(--sp-good-bg);border-color:var(--sp-good-br);color:var(--sp-good-fg); }
+        .tf-chip.partial { background:#fef3c7;border-color:#f59e0b;color:#92400e; }
         span.tf-chip { cursor:default; }
         .tf-flag { font-size:0.62rem;font-weight:700;color:var(--sp-warn-fg);background:var(--sp-warn-bg);padding:1px 6px;border-radius:8px; }
         .tf-roomgroup-title { font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;
@@ -623,7 +624,9 @@ function chipFor(s, col) {
     var label = col.label.replace(/<br>/g, ' ');
     var flag = '';
     if (st === 'tick-only') flag = '<span class="tf-flag" title="Ticked, but nothing saved here. If done on paper that is fine; otherwise open the form.">on paper?</span>';
-    var inner = (done ? '\u2713 ' : '') + escapeHtml(label) + flag;
+    // Some but not all of a PI screening's four parts: amber, as on My Classroom.
+    var partial = st === 'partial';
+    var inner = (done ? '\u2713 ' : partial ? '\u25B2 ' : '') + escapeHtml(label) + flag;
     var act = '';
     if (col.field === 'PermissionSlip') act = 'permission|' + s.Id;
     else if (col.field === 'ParentInterview') act = 'interview|' + s.Id;
@@ -633,7 +636,7 @@ function chipFor(s, col) {
     // rather than naming the historical fields here.
     else if (ChildForms.isReport && ChildForms.isReport(col.field)) act = 'upload|' + s.Id + '|' + col.field;
     else if (col.field === 'ScreeningResultsShared') act = 'resultsShared|' + s.Id;
-    var cls = 'tf-chip' + (done ? ' done' : '');
+    var cls = 'tf-chip' + (done ? ' done' : partial ? ' partial' : '');
     return act
         ? '<a href="#" class="' + cls + '" data-act="' + escapeHtml(act) + '">' + inner + '</a>'
         : '<span class="' + cls + '">' + inner + '</span>';
@@ -737,7 +740,13 @@ async function loadTeacher() {
             (window.ChildForms && ChildForms.loadFiles) ? ChildForms.loadFiles(activeYear, apiFetch).catch(function () { return null; }) : Promise.resolve(),
             (window.CofpForms) ? CofpForms.loadSignatures(activeYear).then(function (s) { SIGNATURES = s || {}; }).catch(function () { return null; }) : Promise.resolve(),
             // Which children have a weighted eligibility form on disk, so the pill lights.
-            apiFetch('/api/weighted-eligibility-files').catch(function () { return null; })
+            apiFetch('/api/weighted-eligibility-files').catch(function () { return null; }),
+            /* Signatures into ChildForms as well (the line above fills only the form
+               engine's copy). A PI screening is complete only when BOTH the parent and
+               staff signed, so without this every signed PI Beg ASQ/ASE read as not done
+               here while My Classroom, which loads it, showed them done. Appended last so
+               the positions read below do not move. */
+            (window.ChildForms && ChildForms.loadSignatures) ? ChildForms.loadSignatures(activeYear, apiFetch).catch(function () { return null; }) : Promise.resolve()
         ]);
         var tRes = results[0], scrRes = results[1], weRes = results[5];
         WEIGHTED = {};
