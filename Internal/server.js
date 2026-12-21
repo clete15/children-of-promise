@@ -8426,6 +8426,22 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
         return;
     }
 
+    // POST end conference (internal - protected): the parent's "Join Video Call" banner goes away.
+    if (req.method === 'POST' && url === '/api/conference/end') {
+        if (!checkAuth(req, res)) return;
+        readBody(req, (err, d) => {
+            if (err) return sendJSON(res, 400, { error: 'Invalid JSON' });
+            const studentId = parseInt(d.studentId, 10);
+            if (!(studentId > 0)) return sendJSON(res, 400, { error: 'Which child?' });
+            const r = runSQL(`IF OBJECT_ID(N'dbo.Conferences', N'U') IS NOT NULL
+                UPDATE Conferences SET Active=0 WHERE StudentId=${studentId} AND Active=1`);
+            if (!r.ok) return sendJSON(res, 500, { error: r.error });
+            if (r.sqlError) return sendJSON(res, 500, { error: 'The database refused this change: ' + r.sqlError });
+            sendJSON(res, 200, { success: true });
+        });
+        return;
+    }
+
     // POST start conference (internal - protected)
     if (req.method === 'POST' && url === '/api/conference') {
         if (!checkAuth(req, res)) return;
@@ -8510,9 +8526,12 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
         const params = new URLSearchParams(query);
         const code = (params.get('code') || '').trim().toUpperCase();
         if (!code) return sendJSON(res, 400, { error: 'Code required' });
+        /* A conference counts as live for 2 hours after it is started, or until staff end
+           it. Nothing used to end one, so a test call started weeks ago still told the
+           parent "your teacher has started a video conference" every time they signed in. */
         const sql = `SELECT c.MeetUrl FROM Conferences c
             JOIN ParentCodes pc ON c.StudentId=pc.StudentId
-            WHERE pc.Code=${esc(code)} AND c.Active=1
+            WHERE pc.Code=${esc(code)} AND c.Active=1 AND c.StartedAt >= DATEADD(hour, -2, GETDATE())
             ORDER BY c.StartedAt DESC`;
         const r = runSQL(sql);
         if (!r.ok) return sendJSON(res, 500, { error: r.error });
