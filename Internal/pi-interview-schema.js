@@ -586,7 +586,9 @@ const PI_INTERVIEW_PREFILL = [
     ['parent1Translator', c => (piIsYes(c.pe.ParentTranslator) || piIsYes(c.pe.NonEnglishHome) || piIsYes(c.pe.ParentEll)) ? 'Yes'
         // English at home and not still learning English: no translator needed.
         : (piIsNo(c.pe.NonEnglishHome) && !piIsYes(c.pe.ParentEll) ? 'No' : '')],
-    ['additionalNotes', c => c.pe.Notes],
+    /* additionalNotes is NOT pre-filled. PreEnrollment.Notes holds the waiting-list notes
+       staff type ("Coming in Wednesday 10/14 for an interview"), and the parent portal
+       renders this same form, so copying them here showed a family the office's notes. */
 
     // The "From the Pre-Enrollment Application" appendix was removed from the form, so
     // its prefill rules are gone too — that data stays on the Weighted Eligibility form.

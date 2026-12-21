@@ -329,7 +329,7 @@
         </div>
         <div class="p-modal-footer">
             <button class="p-btn p-btn-secondary" onclick="closeModal('pInterviewOverlay')">Cancel</button>
-            <button class="p-btn p-btn-primary" id="piSubmitBtn" onclick="submitInterview()">Sign &amp; Submit</button>
+            <button class="p-btn p-btn-primary" id="piSubmitBtn" onclick="submitInterview()">Submit</button>
         </div>
     </div>
 </div>
@@ -664,9 +664,20 @@ function prefillInterview() {
         document.getElementById('pi_translatorArrangements').value = parentInterviewSaved.TranslatorArrangements;
     }
 
-    document.getElementById('pi_signDate').value = parentInterviewSaved && parentInterviewSaved.InterviewDate
-        ? parentInterviewSaved.InterviewDate : new Date().toISOString().split('T')[0];
+    /* The date is the day the parent signs. Keep the saved date only for an interview
+       already signed; an unsigned draft (or a new one) is being signed today. Local
+       date, not UTC, so an evening signature is not dated tomorrow. */
+    var now = new Date();
+    var today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    document.getElementById('pi_signDate').value = (parentInterviewSource && parentInterviewSource.signed
+        && parentInterviewSaved && parentInterviewSaved.InterviewDate) ? parentInterviewSaved.InterviewDate : today;
     resetParentSigPad('piSigPad');
+
+    /* "Additional notes (staff)" is the office's field. The parent portal renders the
+       shared form, so hide that field here; its saved value still travels with the form. */
+    var staffNotes = document.getElementById('pf_additionalNotes');
+    var staffWrap = staffNotes ? staffNotes.closest('.pi-field') : null;
+    if (staffWrap) staffWrap.style.display = 'none';
 }
 
 async function submitInterview() {
@@ -713,13 +724,15 @@ async function submitInterview() {
                 FormData: JSON.stringify(formData),
                 TranslatorArrangements: formData.translatorArrangements || ''
             };
-            parentInterviewSource = { source: 'electronic', record: parentInterviewSaved };
+            // Submitted with the parent's signature (required above), so it is signed now.
+            parentInterviewSource = { source: 'electronic', record: parentInterviewSaved, signed: true };
+            parentInterviewDraft = false;
             renderFormList();
             closeModal('pInterviewOverlay');
             alert('Thank you! Your Parent Interview form has been submitted successfully.');
         } else { alert('Error: ' + (data.error || 'Unknown error')); }
     } catch (e) { alert('Error: ' + e.message); }
-    finally { btn.disabled = false; btn.textContent = 'Sign & Submit'; }
+    finally { btn.disabled = false; btn.textContent = 'Submit'; }
 }
 
 // Close on Escape
