@@ -234,6 +234,7 @@
                     <label><input type="checkbox" class="child-day" value="Fri"> Fri</label>
                 </div>
             </div>
+            <div class="child-about"></div>
         </div>
     </div>
     <div id="addChildPrompt" style="margin-top:14px;display:none;">
@@ -253,6 +254,48 @@
         <div class="form-group">
             <label>Household Size (total people in home) <span class="required">*</span></label>
             <input type="number" id="householdSize" required placeholder="e.g. 4" min="1" max="15">
+        </div>
+    </div>
+
+    <div class="section-divider">A Few Quick Questions About Your Family</div>
+    <p style="font-size:0.8rem;color:var(--text-muted);margin:-4px 0 10px;">These are not scored and do not affect your place on the waiting list. They answer part of the Parent Interview in advance, so it takes less of your time later.</p>
+    <div class="form-row">
+        <div class="form-group">
+            <label>Does everyone in your family get enough to eat? <span class="required">*</span></label>
+            <select id="enoughToEat" required><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+        </div>
+        <div class="form-group">
+            <label>Is there a place in your community to get fresh food? <span class="required">*</span></label>
+            <select id="freshFoodAccess" required><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+        </div>
+    </div>
+    <div class="form-row">
+        <div class="form-group">
+            <label>Does your family have transportation available? <span class="required">*</span></label>
+            <select id="transportation" required><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+        </div>
+        <div class="form-group">
+            <label>Is a parent currently a student? <span class="required">*</span></label>
+            <select id="parentStudent" required><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+        </div>
+    </div>
+    <div class="form-row">
+        <div class="form-group">
+            <label>Is anyone in your household currently pregnant? <span class="required">*</span></label>
+            <select id="currentPregnancy" required><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+        </div>
+        <div class="form-group">
+            <label>How did you hear about us?</label>
+            <select id="howHeard">
+                <option value="">Select</option>
+                <option>Friend or family</option>
+                <option>Church</option>
+                <option>Facebook / social media</option>
+                <option>Website / internet search</option>
+                <option>Drove by</option>
+                <option>School or agency referral</option>
+                <option>Other</option>
+            </select>
         </div>
     </div>
 
@@ -599,7 +642,62 @@ function deriveProgram(birthInput) {
     toggleAgeGroup(ageSelect);
 }
 
+/* "About your child": one-tap questions the Parent Interview asks, answered here
+   once so the interview arrives with them filled in (Internal/pi-interview-schema.js,
+   PI_INTERVIEW_PREFILL). Not scored. Rendered from this one list into every child
+   block, so the first child and any added child always get the same set.
+   [class suffix, question, infant history?]. Infant-history questions are hidden for a
+   school-age (Before & Afterschool) child; all are hidden for a child not yet born. */
+const CHILD_ABOUT = [
+    ['pregnancyIssue', 'Was there anything unusual about the pregnancy or delivery, or serious health problems at birth?', true],
+    ['feedingDifficulty', 'Did your child have feeding difficulties as an infant?', true],
+    ['respirator', 'Was your child ever on a respirator?', true],
+    ['medications', 'Is your child taking any medication?', false],
+    ['hearingProblem', 'Does your child have a hearing problem?', false],
+    ['visionProblem', 'Does your child have a vision problem?', false],
+    ['developmentalConcern', 'Has your child been diagnosed with a developmental concern?', false],
+    ['inChildCare', 'Is your child currently in a child care program or in-home care?', false],
+    ['playsWithOthers', 'Does your child have opportunities to play with other children?', false]
+];
+function renderChildAbout(block) {
+    const host = block.querySelector('.child-about');
+    if (!host || host.childElementCount) return;
+    let html = '<div class="child-about-title" style="font-weight:700;font-size:0.85rem;margin:14px 0 4px;">About this child</div>'
+        + '<div class="form-group"><label>What does your child like to be called? (optional)</label>'
+        + '<input type="text" class="child-nickname" maxlength="60" placeholder="e.g. Bella"></div>';
+    for (let i = 0; i < CHILD_ABOUT.length; i += 2) {
+        html += '<div class="form-row">';
+        CHILD_ABOUT.slice(i, i + 2).forEach(([key, q, infant]) => {
+            html += '<div class="form-group' + (infant ? ' child-infantQ' : '') + '"><label>' + q + ' <span class="required">*</span></label>'
+                + '<select class="child-' + key + '" required><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select></div>';
+        });
+        html += '</div>';
+    }
+    host.innerHTML = html;
+    enhanceYesNo(host);
+}
+/* Show or hide a child's "About this child" questions. Hidden questions drop their
+   required flag and their answer, so they are neither demanded nor submitted. */
+function syncChildAbout(block) {
+    if (!block) return;
+    const notBorn = block.querySelector('.child-notBorn');
+    const age = block.querySelector('.child-ageGroup');
+    const unborn = !!(notBorn && notBorn.checked);
+    const schoolAge = !!(age && age.value === 'ba');
+    const host = block.querySelector('.child-about');
+    if (host) host.style.display = unborn ? 'none' : '';
+    block.querySelectorAll('.child-about select').forEach(sel => {
+        const g = sel.closest('.form-group');
+        const hide = unborn || (schoolAge && g && g.classList.contains('child-infantQ'));
+        if (g) g.style.display = hide ? 'none' : '';
+        if (hide) { sel.removeAttribute('required'); sel.value = ''; }
+        else sel.setAttribute('required', '');
+        syncYnGroup(sel);
+    });
+}
+
 function toggleAgeGroup(select) {
+    syncChildAbout(select && select.closest ? select.closest('.child-block') : null);
     const scoredSection = document.getElementById('scoredQuestionsSection');
     if (!scoredSection) return;
     // Check if ANY child has a non-BA program selected
@@ -653,6 +751,7 @@ function toggleNotBorn(checkbox) {
     }
     // Keep the IEP buttons in step with the value this just set.
     if (typeof syncYnGroup === 'function') syncYnGroup(iepSelect);
+    syncChildAbout(block);
 }
 
 let childCount = 1;
@@ -722,8 +821,10 @@ function addChild() {
                 <label><input type="checkbox" class="child-day" value="Thu"> Thu</label>
                 <label><input type="checkbox" class="child-day" value="Fri"> Fri</label>
             </div>
-        </div>`;
+        </div>
+        <div class="child-about"></div>`;
     container.appendChild(div);
+    renderChildAbout(div);
     enhanceYesNo(div);   // give the new child's IEP question the button treatment too
     div.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -788,6 +889,13 @@ function collectHouseholdData() {
         incomeBelow50Fpl:   document.getElementById('incomeBelow50Fpl').value,
         lowBirthWeight:     document.getElementById('lowBirthWeight').value,
         parentIncarcerated: document.getElementById('parentIncarcerated').value,
+        // Not scored: Parent Interview answers collected in advance.
+        enoughToEat:        document.getElementById('enoughToEat').value,
+        freshFoodAccess:    document.getElementById('freshFoodAccess').value,
+        transportation:     document.getElementById('transportation').value,
+        parentStudent:      document.getElementById('parentStudent').value,
+        currentPregnancy:   document.getElementById('currentPregnancy').value,
+        howHeard:           document.getElementById('howHeard').value,
     };
 }
 
@@ -935,6 +1043,9 @@ document.getElementById('preEnrollForm').addEventListener('submit', async e => {
         ageGroup: block.querySelector('.child-ageGroup').value,
         iep: block.querySelector('.child-iep').value,
         daysRequested: [...block.querySelectorAll('.child-day:checked')].map(cb => cb.value).join(','),
+        // "About this child" (not scored). A hidden question submits blank.
+        about: Object.fromEntries([['childNickname', (block.querySelector('.child-nickname')?.value || '').trim()]]
+            .concat(CHILD_ABOUT.map(([key]) => [key, block.querySelector('.child-' + key)?.value || '']))),
     }));
 
     let successCount = 0;
@@ -950,6 +1061,7 @@ document.getElementById('preEnrollForm').addEventListener('submit', async e => {
             iep:            child.iep,
             daysRequested:  child.daysRequested,
             childrenInfo:   child.childName,
+            ...child.about,
         };
         data.score = calcScore(data);
 
@@ -980,6 +1092,7 @@ document.getElementById('preEnrollForm').addEventListener('submit', async e => {
 });
 
 // Turn the eligibility dropdowns into one-tap buttons once the page is parsed.
+renderChildAbout(document.getElementById('child-0'));
 enhanceYesNo(document);
 </script>
 </body>

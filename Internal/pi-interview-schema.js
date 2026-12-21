@@ -485,7 +485,9 @@ const PI_INTERVIEW_PREFILL = [
     ['parent1City', c => c.pe.City || c.enr.City_Town],
     ['parent1State', c => c.pe.State],
     ['parent1Zip', c => c.pe.Zip],
-    ['parent1Language', c => c.pe.ParentLanguage || c.language],
+    // A No to "language other than English at home" IS the answer English.
+    ['parent1Language', c => c.pe.ParentLanguage || c.language || (piIsNo(c.pe.NonEnglishHome) ? 'English' : '')],
+    ['parent1Grade', c => piIsYes(c.pe.NoHSDiploma) ? 'Did not complete high school / GED' : ''],
     ['parent1Employer', c => c.pe.ParentEmployer],
     ['parent1WorkPhone', c => c.pe.ParentWorkPhone],
     ['parent2Name', c => c.pe.Parent2Name],
@@ -503,22 +505,66 @@ const PI_INTERVIEW_PREFILL = [
     ['publicPrograms', c => piBenefitList(c.enr.PublicBenefits || c.pe.PublicBenefits)],
     ['livingSituationNote', c => c.pe.LivingSituation],
 
-    /* ── Questions the state form already asks in its own words.
-         Only a reported YES is carried over. A blank leaves the question open
-         for the interview instead of putting a sensitive "No" in the family's
-         mouth — and the appendix section records every answer verbatim anyway,
-         so nothing is lost by leaving these open. */
-    ['disabilityYN', c => (piIsYes(c.enr.IEP) || piIsYes(c.pe.IEP)) ? 'Yes' : ''],
-    ['childLivesWith', c => (c.isFoster || piIsYes(c.pe.FosterAdopted)) ? 'foster' : ''],
-    ['activeMilitary', c => (piIsYes(c.enr.Military) || piIsYes(c.pe.ActiveMilitary)) ? 'Yes' : ''],
-    ['drugAlcohol', c => piIsYes(c.pe.SubstanceAbuse) ? 'Yes' : ''],
+    /* ── Questions the application already asks (Dec 2026 rule, settled with the
+         director): the family's OWN answer is carried, Yes AND No, wherever the
+         application asks the same question the interview does. Every carried answer
+         is tinted, and the parent confirms it at the interview and signs. Only the
+         Yes carries where the application asks a NARROWER question, and only the
+         No where it asks a BROADER one, so a carried answer never says more than
+         the family told us. A blank (older applications) stays open. */
+    // Same question: IEP / referred for evaluation -> diagnosed disability.
+    ['disabilityYN', c => (piIsYes(c.enr.IEP) || piIsYes(c.pe.IEP)) ? 'Yes' : (piIsNo(c.pe.IEP) ? 'No' : '')],
+    ['childLivesWith', c => (c.isFoster || piIsYes(c.pe.FosterAdopted)) ? 'foster'
+        : (piIsYes(c.pe.CaregiverOther) ? 'other' : '')],
+    ['childLivesWithOther', c => (!(c.isFoster || piIsYes(c.pe.FosterAdopted)) && piIsYes(c.pe.CaregiverOther))
+        ? 'A caregiver other than a parent (grandparent, relative or guardian), per the application' : ''],
+    ['activeMilitary', c => (piIsYes(c.enr.Military) || piIsYes(c.pe.ActiveMilitary)) ? 'Yes' : (piIsNo(c.pe.ActiveMilitary) ? 'No' : '')],
+    ['drugAlcohol', c => piYesNo(c.pe.SubstanceAbuse)],
+    ['incarcerated', c => piYesNo(c.pe.ParentIncarcerated)],
+    // Narrower on the application (abuse/neglect/DV vs any stress/trauma): Yes only.
     ['trauma', c => piIsYes(c.pe.AbuseHistory) ? 'Yes' : ''],
-    ['dcfs', c => piIsYes(c.pe.DcfsInvolvement) ? 'Yes' : ''],
-    ['caregiverIllness', c => piIsYes(c.pe.MentalIllness) ? 'Yes' : ''],
+    // Narrower (a RECENT death vs any death): Yes only.
     ['familyDeath', c => piIsYes(c.pe.FamilyDeath) ? 'Yes' : ''],
-    ['incarcerated', c => piIsYes(c.pe.ParentIncarcerated) ? 'Yes' : ''],
-    ['immigrated', c => piIsYes(c.pe.BornOutsideUS) ? 'Yes' : ''],
+    /* Broader on the application, so only its No answers the interview:
+         any DCFS involvement ever     vs  receiving DCFS services NOW
+         anyone in the household ill   vs  a primary CAREGIVER ill
+         born outside the US           vs  RECENTLY immigrated
+       These used to copy a Yes straight across, which put "currently receiving DCFS
+       services" on a family with a closed case years ago. */
+    ['dcfs', c => piIsNo(c.pe.DcfsInvolvement) ? 'No' : ''],
+    ['caregiverIllness', c => piIsNo(c.pe.MentalIllness) ? 'No' : ''],
+    ['immigrated', c => piIsNo(c.pe.BornOutsideUS) ? 'No' : ''],
     ['livingSituation', c => piIsYes(c.pe.Homeless) ? 'shares' : ''],
+    // A delay found on screening with no EI referral is exactly the CFC referral case.
+    ['cfcReferral', c => piIsYes(c.pe.ScreeningDelayNoEi) ? 'Yes' : ''],
+    ['insurance', c => piBenefitList(c.enr.PublicBenefits || c.pe.PublicBenefits).indexOf('Medicaid') !== -1 ? ['Medicaid'] : []],
+    // The other children on the same application (same parent email), as siblings.
+    ['siblings', c => String(c.pe.Siblings || '').split(';').map(s => s.trim()).filter(Boolean).map(s => {
+        const p = s.split('~');
+        return { 'Name': (p[0] || '').trim(), 'Date of birth': (p[1] || '').trim() };
+    }).filter(r => r.Name)],
+
+    /* ── Asked on the application from Dec 2026 ("About your child" / household
+         one-tap questions). Same questions as the interview, so Yes and No both
+         carry. Older applications return blank and leave the question open. */
+    ['nameToBeCalled', c => c.pe.ChildNickname],
+    ['howHeard', c => c.pe.HowHeard],
+    // Low birth weight / failure to thrive (a scored question) is a birth health problem too.
+    ['pregnancyIssue', c => (piIsYes(c.pe.PregnancyIssue) || piIsYes(c.pe.LowBirthWeight)) ? 'Yes' : piYesNo(c.pe.PregnancyIssue)],
+    ['pregnancyIssueExplain', c => piIsYes(c.pe.LowBirthWeight) ? 'Low birth weight or failure to thrive (reported on the application)' : ''],
+    ['feedingDifficulty', c => piYesNo(c.pe.FeedingDifficulty)],
+    ['respirator', c => piYesNo(c.pe.Respirator)],
+    ['medications', c => piYesNo(c.pe.Medications)],
+    ['hearingProblem', c => piYesNo(c.pe.HearingProblem)],
+    ['visionProblem', c => piYesNo(c.pe.VisionProblem)],
+    ['developmentalConcern', c => piYesNo(c.pe.DevelopmentalConcern)],
+    ['childcare', c => piYesNo(c.pe.InChildCare)],
+    ['playsWithOthers', c => piYesNo(c.pe.PlaysWithOthers)],
+    ['enoughToEat', c => piYesNo(c.pe.EnoughToEat)],
+    ['freshFoodAccess', c => piYesNo(c.pe.FreshFoodAccess)],
+    ['transportation', c => piYesNo(c.pe.Transportation)],
+    ['currentStudent', c => piYesNo(c.pe.ParentStudent)],
+    ['currentPregnancy', c => piYesNo(c.pe.CurrentPregnancy)],
     /* Household structure. The application asks two things that both land here:
        whether the family is single- or two-parent (LivingSituation), and whether a
        teen parent lives with their own parents (TeenParent). A teen-parent household
@@ -537,7 +583,9 @@ const PI_INTERVIEW_PREFILL = [
        family told us at intake they primarily speak another language, so flag that a
        translator is worth arranging rather than leaving the interviewer to rediscover
        it. Only a Yes is carried; a No or blank leaves it open. */
-    ['parent1Translator', c => (piIsYes(c.pe.ParentTranslator) || piIsYes(c.pe.NonEnglishHome)) ? 'Yes' : ''],
+    ['parent1Translator', c => (piIsYes(c.pe.ParentTranslator) || piIsYes(c.pe.NonEnglishHome) || piIsYes(c.pe.ParentEll)) ? 'Yes'
+        // English at home and not still learning English: no translator needed.
+        : (piIsNo(c.pe.NonEnglishHome) && !piIsYes(c.pe.ParentEll) ? 'No' : '')],
     ['additionalNotes', c => c.pe.Notes],
 
     // The "From the Pre-Enrollment Application" appendix was removed from the form, so
@@ -604,6 +652,16 @@ function applyInterviewPrefill(student, intake) {
     if (langEl && !langEl.value && ctx.language) { langEl.value = ctx.language; filled++; }
 
     return filled;
+}
+
+/* The pre-fill note both staff pages show above the form, with the count, so staff
+   know how much of the interview arrived answered and that each tinted answer still
+   has to be confirmed with the family. */
+function piPrefillNoteText(filled) {
+    const total = PI_INTERVIEW_SCHEMA.reduce((n, s) => n + s.fields.length, 0);
+    return filled + ' of ' + total + ' questions are pre-filled (tinted) from this family\u2019s '
+        + 'pre-enrollment application and enrollment record. Confirm each one with the family and '
+        + 'correct anything that has changed \u2014 what you save here is the record.';
 }
 
 /* Read the whole form into a plain object keyed by schema id. */

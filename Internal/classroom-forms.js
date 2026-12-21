@@ -631,7 +631,10 @@
         var filled = (typeof applyInterviewPrefill === 'function')
             ? applyInterviewPrefill(student, intake) : 0;
         var note = document.getElementById('piPrefillNote');
-        if (note) note.style.display = filled ? 'block' : 'none';
+        if (note) {
+            if (filled && typeof piPrefillNoteText === 'function') note.textContent = piPrefillNoteText(filled);
+            note.style.display = filled ? 'block' : 'none';
+        }
     }
 
     /* Pull the newest interview from an earlier year and pre-fill the narrative +

@@ -1029,6 +1029,49 @@ const PARENT_INTERVIEW_ADDED_COLUMNS = [
     ['FormData', 'NVARCHAR(MAX)']
 ];
 
+/* ── Parent Interview answers collected on the pre-enrollment form (Dec 2026) ──
+   Not scored: they never touch Score, the weighted criteria or the waiting-list order.
+   They exist so the Parent Interview arrives with its yes/no questions already
+   answered (PI_INTERVIEW_PREFILL in pi-interview-schema.js maps each one, by the
+   column name below, which is also the key /api/student-intake returns).
+   [column, request-body key, SQL type]. One list drives the migration, the insert and
+   both reads, so a new question is added here once. */
+const PE_INTERVIEW_COLUMNS = [
+    ['ChildNickname', 'childNickname', 'NVARCHAR(60)'],
+    ['PregnancyIssue', 'pregnancyIssue', 'NVARCHAR(10)'],
+    ['FeedingDifficulty', 'feedingDifficulty', 'NVARCHAR(10)'],
+    ['Respirator', 'respirator', 'NVARCHAR(10)'],
+    ['Medications', 'medications', 'NVARCHAR(10)'],
+    ['HearingProblem', 'hearingProblem', 'NVARCHAR(10)'],
+    ['VisionProblem', 'visionProblem', 'NVARCHAR(10)'],
+    ['DevelopmentalConcern', 'developmentalConcern', 'NVARCHAR(10)'],
+    ['InChildCare', 'inChildCare', 'NVARCHAR(10)'],
+    ['PlaysWithOthers', 'playsWithOthers', 'NVARCHAR(10)'],
+    ['EnoughToEat', 'enoughToEat', 'NVARCHAR(10)'],
+    ['FreshFoodAccess', 'freshFoodAccess', 'NVARCHAR(10)'],
+    ['Transportation', 'transportation', 'NVARCHAR(10)'],
+    ['ParentStudent', 'parentStudent', 'NVARCHAR(10)'],
+    ['CurrentPregnancy', 'currentPregnancy', 'NVARCHAR(10)'],
+    ['HowHeard', 'howHeard', 'NVARCHAR(60)']
+];
+function preEnrollInterviewEnsureSQL() {
+    return PE_INTERVIEW_COLUMNS.map(([c, , t]) =>
+        `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='${c}') ALTER TABLE PreEnrollment ADD ${c} ${t};`).join('\n');
+}
+// SELECT list for the reads, aliased to the column name. `p` is the PreEnrollment alias.
+function preEnrollInterviewCols() {
+    return PE_INTERVIEW_COLUMNS.map(([c]) => `REPLACE(ISNULL(p.${c},''),'|','/') AS ${c}`).join(',')
+        /* The other children on the same application: same parent email, a different
+           child. "Name~DOB;Name~DOB". Feeds the interview's sibling list. */
+        + `,REPLACE(ISNULL(STUFF((SELECT DISTINCT ';'+LTRIM(RTRIM(ISNULL(s.ChildName,'')))+'~'+ISNULL(s.ChildBirthDate,'')
+              FROM PreEnrollment s
+              WHERE s.Id<>p.Id AND NULLIF(LTRIM(RTRIM(p.Email)),'') IS NOT NULL AND s.Email=p.Email
+                AND LOWER(LTRIM(RTRIM(ISNULL(s.ChildName,''))))<>LOWER(LTRIM(RTRIM(ISNULL(p.ChildName,''))))
+                AND NULLIF(LTRIM(RTRIM(s.ChildName)),'') IS NOT NULL
+              FOR XML PATH(''), TYPE).value('.','NVARCHAR(MAX)'),1,1,''),''),'|','/') AS Siblings`;
+}
+const PE_INTERVIEW_KEYS = PE_INTERVIEW_COLUMNS.map(([c]) => c).concat(['Siblings']);
+
 function parentInterviewEnsureSQL() {
     let sql = `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='ParentInterviews')
     CREATE TABLE ParentInterviews (
@@ -6170,7 +6213,8 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
         if (!studentId) return sendJSON(res, 400, { error: 'Student ID required' });
         // HomeLanguage was added after the original waiting-list table; make it
         // available to the prefill query without assuming every database started new.
-        runSQL(`IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='HomeLanguage') ALTER TABLE PreEnrollment ADD HomeLanguage NVARCHAR(60)`);
+        runSQL(`IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='HomeLanguage') ALTER TABLE PreEnrollment ADD HomeLanguage NVARCHAR(60);
+${preEnrollInterviewEnsureSQL()}`);
         // Free-text columns are flattened: rows are returned as pipe-delimited lines
         // split on newlines, so an embedded newline would corrupt the record.
         const flat = col => `REPLACE(REPLACE(ISNULL(${col},''),CHAR(13),' '),CHAR(10),' ')`;
@@ -6189,7 +6233,9 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
             // PICC PI5.C / PI5.G / PI5.F priority populations. Added to the intake
             // form later than the rest, so older records return blank here.
             + `ISNULL(p.ScreeningDelayNoEi,'') AS ScreeningDelayNoEi,ISNULL(p.ParentEll,'') AS ParentEll,ISNULL(p.IncomeBelow50Fpl,'') AS IncomeBelow50Fpl,`
-            + `${flat('p.Notes')} AS Notes`;
+            + `${flat('p.Notes')} AS Notes,`
+            // Parent Interview answers from the application (not scored), plus siblings.
+            + preEnrollInterviewCols();
         /* Match the intake three ways, best first, taking the FIRST that hits — the
            SAME proven rule childRecordsForSeed uses. The earlier version here used
            CONVERT (throws on a bad date) and a case-sensitive name compare with no
@@ -6201,7 +6247,7 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMas
         const nameMatch = `LOWER(LTRIM(RTRIM(p.ChildName)))=LOWER(LTRIM(RTRIM(e.First_Name+' '+e.Last_Name)))`;
         // The inner SELECTs alias every column; the outer SELECT must reference those
         // aliases (NOT the p.-prefixed expressions, which don't exist at that level).
-        const keys = ['Id','SubmittedAt','ParentFirst','ParentLast','Phone','Email','Address','City','Zip','ChildName','ChildBirthDate','AgeGroup','DaysRequested','Score','WaitlistStatus','Homeless','FosterAdopted','IEP','EarlyIntervention','AbuseHistory','MentalIllness','DcfsInvolvement','SubstanceAbuse','CaregiverOther','FamilyDeath','LowBirthWeight','ParentIncarcerated','TeenParent','NoHSDiploma','BornOutsideUS','NonEnglishHome','ActiveMilitary','PriorEarlyLearning','BrightpointSubsidy','LivingSituation','HouseholdIncome','HouseholdSize','PublicBenefits','HomeLanguage','ScreeningDelayNoEi','ParentEll','IncomeBelow50Fpl','Notes','MatchType'];
+        const keys = ['Id','SubmittedAt','ParentFirst','ParentLast','Phone','Email','Address','City','Zip','ChildName','ChildBirthDate','AgeGroup','DaysRequested','Score','WaitlistStatus','Homeless','FosterAdopted','IEP','EarlyIntervention','AbuseHistory','MentalIllness','DcfsInvolvement','SubstanceAbuse','CaregiverOther','FamilyDeath','LowBirthWeight','ParentIncarcerated','TeenParent','NoHSDiploma','BornOutsideUS','NonEnglishHome','ActiveMilitary','PriorEarlyLearning','BrightpointSubsidy','LivingSituation','HouseholdIncome','HouseholdSize','PublicBenefits','HomeLanguage','ScreeningDelayNoEi','ParentEll','IncomeBelow50Fpl','Notes'].concat(PE_INTERVIEW_KEYS, ['MatchType']);
         const outerCols = keys.join(',');
         const sql = `SELECT TOP 1 ${outerCols} FROM (
             SELECT TOP 1 1 AS pri, ${cols},'linked' AS MatchType FROM rptMasterEnrollment e INNER JOIN PreEnrollment p ON p.Id = e.PreEnrollmentId WHERE e.Id=${studentId} ORDER BY p.Id DESC
@@ -6791,7 +6837,16 @@ ELSE SELECT 'MR_CONFLICT=' + CAST(ISNULL(@v, 0) AS VARCHAR(12));`);
                 IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='ScreeningDelayNoEi') ALTER TABLE PreEnrollment ADD ScreeningDelayNoEi NVARCHAR(10);
                 IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='ParentEll') ALTER TABLE PreEnrollment ADD ParentEll NVARCHAR(10);
                 IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='IncomeBelow50Fpl') ALTER TABLE PreEnrollment ADD IncomeBelow50Fpl NVARCHAR(10);
-                IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='HomeLanguage') ALTER TABLE PreEnrollment ADD HomeLanguage NVARCHAR(60);`;
+                IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnrollment' AND COLUMN_NAME='HomeLanguage') ALTER TABLE PreEnrollment ADD HomeLanguage NVARCHAR(60);
+                ${preEnrollInterviewEnsureSQL()}`;
+            // Parent Interview answers (not scored). Yes/No questions accept only Yes/No.
+            const peAnswer = (key, type) => {
+                const v = String(d[key] == null ? '' : d[key]).trim();
+                if (type === 'NVARCHAR(10)') return (v === 'Yes' || v === 'No') ? v : '';
+                return v.slice(0, 60);
+            };
+            const peInterviewCols = PE_INTERVIEW_COLUMNS.map(([c]) => c).join(',');
+            const peInterviewVals = PE_INTERVIEW_COLUMNS.map(([, k, t]) => esc(peAnswer(k, t))).join(',');
             const insertSql = `
                 INSERT INTO PreEnrollment (
                     FirstName,LastName,Email,Address,City,Zip,Country,Phone,
@@ -6801,7 +6856,8 @@ ELSE SELECT 'MR_CONFLICT=' + CAST(ISNULL(@v, 0) AS VARCHAR(12));`);
                     BrightpointSubsidy,LivingSituation,EarlyIntervention,
                     AbuseHistory,MentalIllness,DcfsInvolvement,SubstanceAbuse,
                     CaregiverOther,FamilyDeath,LowBirthWeight,ParentIncarcerated,
-                    ScreeningDelayNoEi,ParentEll,IncomeBelow50Fpl,HomeLanguage,Score
+                    ScreeningDelayNoEi,ParentEll,IncomeBelow50Fpl,HomeLanguage,Score,
+                    ${peInterviewCols}
                 ) VALUES (
                     ${esc(d.firstName)},${esc(d.lastName)},${esc(d.email)},
                     ${esc(d.address)},${esc(d.city)},${esc(d.zip)},${esc(d.country)},
@@ -6816,7 +6872,8 @@ ELSE SELECT 'MR_CONFLICT=' + CAST(ISNULL(@v, 0) AS VARCHAR(12));`);
                     ${esc(d.caregiverOther)},${esc(d.familyDeath)},
                     ${esc(d.lowBirthWeight)},${esc(d.parentIncarcerated)},
                     ${esc(d.screeningDelayNoEi)},${esc(d.parentEll)},${esc(d.incomeBelow50Fpl)},${esc(d.homeLanguage)},
-                    ${parseInt(d.score)||0}
+                    ${parseInt(d.score)||0},
+                    ${peInterviewVals}
                 );`;
             // 1. Make sure the table and every column exist. Its own batch, so the
             //    columns are committed before the INSERT below is compiled.
@@ -8130,9 +8187,14 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
                 + `ISNULL(p.CaregiverOther,'') AS CaregiverOther,ISNULL(p.LowBirthWeight,'') AS LowBirthWeight,`
                 + `ISNULL(p.NoHSDiploma,'') AS NoHSDiploma,ISNULL(p.PriorEarlyLearning,'') AS PriorEarlyLearning,`
                 + `ISNULL(p.BrightpointSubsidy,'') AS BrightpointSubsidy,ISNULL(p.ScreeningDelayNoEi,'') AS ScreeningDelayNoEi,`
-                + `ISNULL(p.ParentEll,'') AS ParentEll,ISNULL(p.IncomeBelow50Fpl,'') AS IncomeBelow50Fpl`;
+                + `ISNULL(p.ParentEll,'') AS ParentEll,ISNULL(p.IncomeBelow50Fpl,'') AS IncomeBelow50Fpl,`
+                // Appended last (positional parse): Parent Interview answers + siblings.
+                + preEnrollInterviewCols();
             const peKeys = ['ParentFirst','ParentLast','Phone','Email','Address','City','Zip','HouseholdIncome','HouseholdSize','PublicBenefits','HomeLanguage','Homeless','FosterAdopted','IEP','EarlyIntervention','AbuseHistory','MentalIllness','DcfsInvolvement','SubstanceAbuse','FamilyDeath','ParentIncarcerated','TeenParent','BornOutsideUS','NonEnglishHome','ActiveMilitary','LivingSituation','Notes','ChildName','ChildBirthDate',
-                'SubmittedAt','AgeGroup','DaysRequested','CaregiverOther','LowBirthWeight','NoHSDiploma','PriorEarlyLearning','BrightpointSubsidy','ScreeningDelayNoEi','ParentEll','IncomeBelow50Fpl'];
+                'SubmittedAt','AgeGroup','DaysRequested','CaregiverOther','LowBirthWeight','NoHSDiploma','PriorEarlyLearning','BrightpointSubsidy','ScreeningDelayNoEi','ParentEll','IncomeBelow50Fpl'].concat(PE_INTERVIEW_KEYS);
+            // The interview columns may not exist yet if no application has been made
+            // since this deploy; the SELECT below names them, so make sure first.
+            runSQL(preEnrollInterviewEnsureSQL());
             const peSql = `SELECT TOP 1 ${peCols} FROM rptMasterEnrollment e INNER JOIN PreEnrollment p ON p.Id = e.PreEnrollmentId WHERE e.Id=${parseInt(student.Id)}
                 UNION ALL
                 SELECT TOP 1 ${peCols} FROM rptMasterEnrollment e INNER JOIN PreEnrollment p ON LTRIM(RTRIM(p.ChildName))=LTRIM(RTRIM(e.First_Name+' '+e.Last_Name)) AND CONVERT(date,p.ChildBirthDate)=CONVERT(date,e.Birth_date) WHERE e.Id=${parseInt(student.Id)} AND e.PreEnrollmentId IS NULL`;

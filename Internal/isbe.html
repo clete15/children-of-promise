@@ -3368,7 +3368,10 @@ async function prefillInterviewForm(studentId, student) {
     const filled = applyInterviewPrefill(student, intake);
 
     const note = document.getElementById('piPrefillNote');
-    if (note) note.style.display = filled ? 'block' : 'none';
+    if (note) {
+        if (filled && typeof piPrefillNoteText === 'function') note.textContent = piPrefillNoteText(filled);
+        note.style.display = filled ? 'block' : 'none';
+    }
 }
 
 function closeInterview() {
