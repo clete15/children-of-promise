@@ -1063,12 +1063,17 @@ function preEnrollInterviewCols() {
     return PE_INTERVIEW_COLUMNS.map(([c]) => `REPLACE(ISNULL(p.${c},''),'|','/') AS ${c}`).join(',')
         /* The other children on the same application: same parent email, a different
            child. "Name~DOB;Name~DOB". Feeds the interview's sibling list. */
-        + `,REPLACE(ISNULL(STUFF((SELECT DISTINCT ';'+LTRIM(RTRIM(ISNULL(s.ChildName,'')))+'~'+ISNULL(s.ChildBirthDate,'')
+        /* STRING_AGG, NOT "FOR XML PATH ... .value()": an XML data-type method needs
+           QUOTED_IDENTIFIER ON, and sqlcmd runs with it OFF, so the XML version failed
+           the whole intake read with Msg 1934 and every interview opened unfilled
+           (Dec 2026). STRING_AGG has no such requirement (SQL Server 2017+). */
+        + `,REPLACE(ISNULL((SELECT STRING_AGG(CAST(sib.Entry AS NVARCHAR(MAX)), ';') FROM (
+              SELECT DISTINCT LTRIM(RTRIM(ISNULL(s.ChildName,'')))+'~'+ISNULL(s.ChildBirthDate,'') AS Entry
               FROM PreEnrollment s
               WHERE s.Id<>p.Id AND NULLIF(LTRIM(RTRIM(p.Email)),'') IS NOT NULL AND s.Email=p.Email
                 AND LOWER(LTRIM(RTRIM(ISNULL(s.ChildName,''))))<>LOWER(LTRIM(RTRIM(ISNULL(p.ChildName,''))))
                 AND NULLIF(LTRIM(RTRIM(s.ChildName)),'') IS NOT NULL
-              FOR XML PATH(''), TYPE).value('.','NVARCHAR(MAX)'),1,1,''),''),'|','/') AS Siblings`;
+          ) sib),''),'|','/') AS Siblings`;
 }
 const PE_INTERVIEW_KEYS = PE_INTERVIEW_COLUMNS.map(([c]) => c).concat(['Siblings']);
 
