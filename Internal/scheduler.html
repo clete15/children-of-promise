@@ -459,9 +459,13 @@ async function loadDefault() {
 // pattern, with Sue and Tara's alternating Thursday/Friday folded in. null = no default.
 function defaultWeekFor(s, letter) {
     const first = firstName(s);
-    const base = defaultSchedule[String(s.Id)] || PAPER[first];
+    const saved = defaultSchedule[String(s.Id)];
+    const base = saved || PAPER[first];
     if (!base) return null;
-    const alt = (ALT_WEEKS[letter] || {})[first] || {};
+    /* A saved default is used exactly as saved: it is a real week the director chose, and
+       overlaying the A/B Thursday/Friday on it replaced Sue's and Tara's actual days. The
+       alternating pattern only fills in for someone with no saved default. */
+    const alt = saved ? {} : ((ALT_WEEKS[letter] || {})[first] || {});
     return Object.assign({ Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' }, base, alt);
 }
 
@@ -1151,8 +1155,8 @@ async function applyDefaultSchedule() {
    It saves what is on screen, including edits not yet saved to the week. A person with no
    shifts at all this week is skipped (their saved default stays), and a day marked C of P
    closed keeps its previous default instead of being saved as OFF. Coverage tags are
-   dropped by the server. Sue and Tara's alternating Thursday/Friday is applied separately
-   by week, so those two days are saved but always overridden by the A/B pattern. */
+   dropped by the server. Everyone saved here is filled in exactly as saved, Sue and Tara
+   included; the A/B Thursday/Friday pattern only applies to someone with no saved default. */
 async function updateSavedSchedule() {
     const people = staff.filter(s => !isHidden(s));
     const rows = [];

@@ -16,10 +16,11 @@ USE CofPMillstadt;
 
    Notes
      - A coverage tag ("@Infants") is dropped: who covered a room is a fact about one day.
-     - Sue and Tara's alternating Thursday/Friday is applied by the page by week (A/B), so
-       whatever is saved for those two days is always overridden. Saved anyway, harmlessly.
-     - Only people with at least one shift in their source week are saved; anyone else is left
-       out and falls back to the built-in pattern on the page.
+     - A person with a saved default gets exactly that week, Sue and Tara included. The page's
+       alternating Thursday/Friday (week A / week B) is only used for someone with NO saved
+       default, so it no longer overrides a week you saved.
+     - Only active people with at least one working day in their source week are saved. Someone
+       whose whole week is OFF (or blank) is left out and falls back to the built-in pattern.
    PREVIEW (the SQL box prints no headers), in this order:
      1. "Megan is staff Id N (Name)"  - confirm it is the right Megan
      2. one line per person:  StaffId | Name | Source week | Mon | Tue | Wed | Thu | Fri
@@ -89,8 +90,11 @@ SELECT * INTO #def FROM (
       FROM dbo.StaffSchedule w
      WHERE w.WeekStart = @MeganWeek AND w.StaffId = @MeganId
 ) x
-/* Someone with no shift at all in their source week is not a default. */
-WHERE LEN(x.Mon + x.Tue + x.Wed + x.Thu + x.Fri) > 0;
+/* Not a usual week: nothing scheduled, or every day OFF (someone who has left, or is away), or
+   an inactive staff member. Those people are left out and fall back to the page's built-in pattern. */
+WHERE LEN(x.Mon + x.Tue + x.Wed + x.Thu + x.Fri) > 0
+  AND NOT (x.Mon = N'OFF' AND x.Tue = N'OFF' AND x.Wed = N'OFF' AND x.Thu = N'OFF' AND x.Fri = N'OFF')
+  AND EXISTS (SELECT 1 FROM dbo.Staff st WHERE st.Id = x.StaffId AND ISNULL(CAST(st.Active AS INT),1) = 1);
 
 /* ── PREVIEW ── */
 SELECT d.StaffId, ISNULL(s.Name, N'(no staff record)'), d.SourceWeek, d.Mon, d.Tue, d.Wed, d.Thu, d.Fri

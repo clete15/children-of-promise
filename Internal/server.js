@@ -1787,8 +1787,9 @@ GO
    "Default schedule" button writes into whichever week is on screen. One row per person,
    independent of any week (StaffSchedule holds the weeks). It is set from a real week with
    the scheduler's "Update saved schedule" button, so the usual week is maintained from the
-   chart staff already build rather than from a pattern hard-coded in the page. Sue and
-   Tara's alternating Thursday/Friday is NOT stored here: the page overlays it by week. */
+   chart staff already build rather than from a pattern hard-coded in the page. A saved row
+   is used exactly as saved; the page's alternating Thursday/Friday pattern only fills in
+   for someone with no row here. */
 function staffScheduleDefaultEnsureSQL() {
     return `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='StaffScheduleDefault')
     CREATE TABLE StaffScheduleDefault (
