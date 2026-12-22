@@ -53,6 +53,13 @@
         .st-btn:hover { filter:brightness(1.08); }
         .st-btn[disabled] { opacity:0.5;cursor:default; }
         tr.st-gone td { opacity:0.72; }
+        .td-dlg { width:min(760px,94vw);max-height:88vh;padding:0;border:1px solid var(--sp-border);border-radius:12px;background:var(--sp-surface);color:var(--sp-text);overflow:hidden; }
+        .td-dlg[open] { display:flex;flex-direction:column; }
+        .td-dlg::backdrop { background:rgba(0,0,0,0.45); }
+        .td-head { display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--sp-border); }
+        .td-body { padding:14px 16px 18px;overflow:auto; }
+        .td-add { display:flex;gap:8px;align-items:center;margin-bottom:6px; }
+        .td-add input { flex:1;max-width:340px;padding:7px 9px;border:1px solid var(--sp-border-in);border-radius:5px;font-size:0.85rem;font-family:inherit;background:var(--sp-field-bg);color:var(--sp-text); }
     </style>
 </head>
 <body>
@@ -102,6 +109,7 @@
             <div style="display:flex;gap:8px;">
                 <button class="rs-btn" id="setSaveAll" onclick="saveAllRooms()" disabled>Save All Changes</button>
                 <button class="rs-btn rs-btn-plain" onclick="addNewRoom()">+ Add Room</button>
+                <button class="rs-btn rs-btn-plain" onclick="openTeacherDlg()">+/&minus; Teacher</button>
             </div>
         </div>
         <div class="rs-body">
@@ -128,26 +136,42 @@
                 <tbody id="roomsBody"><tr><td colspan="7" class="rs-empty">Loading…</td></tr></tbody>
             </table>
 
-            <!-- Staff status. This is the one place a teacher is marked inactive or brought back; the
-                 Staff Portal no longer has these buttons. -->
-            <div class="rs-section-title">Staff status</div>
-            <p class="rs-note">Mark someone inactive when they stop working here, and reactivate them when they return. Their record and
-                credential history are kept, and they drop out of the staff lists, the Staff Scheduler and the teacher pickers above.
-                Marking someone inactive asks for their last day worked.</p>
-            <table class="rs-table">
-                <thead>
-                    <tr>
-                        <th>Name</th>
-                        <th>Classroom</th>
-                        <th style="width:190px;">Status</th>
-                        <th style="width:130px;text-align:center;"></th>
-                    </tr>
-                </thead>
-                <tbody id="staffStatusBody"><tr><td colspan="4" class="rs-empty">Loading…</td></tr></tbody>
-            </table>
         </div>
     </div>
 </div>
+
+<!-- + / − Teacher. The one place a teacher is added, marked inactive or brought back; the
+     Staff Portal no longer has these buttons. A real <dialog>, so the last-day box opens on top of it. -->
+<dialog id="teacherDlg" class="td-dlg">
+    <div class="td-head">
+        <div class="rs-title">Add or remove a teacher</div>
+        <button type="button" class="rs-btn rs-btn-plain" onclick="closeTeacherDlg()">Close</button>
+    </div>
+    <div class="td-body">
+        <div class="rs-section-title" style="margin-top:0;">Add a teacher</div>
+        <div class="td-add">
+            <input type="text" id="newTeacherName" placeholder="Full name" maxlength="120" onkeydown="if(event.key==='Enter'){event.preventDefault();addTeacher();}">
+            <button type="button" class="st-btn react" id="newTeacherBtn" onclick="addTeacher()">+ Add teacher</button>
+        </div>
+        <p class="rs-note">Adds them as an active staff member. Then pick them as Teacher 1 or 2 in a room, and fill in their credentials on their Staff Portal page.</p>
+
+        <div class="rs-section-title">Remove a teacher / bring one back</div>
+        <p class="rs-note">Mark someone inactive when they stop working here, and reactivate them when they return. Their record and
+            credential history are kept, and they drop out of the staff lists, the Staff Scheduler and the teacher pickers.
+            Marking someone inactive asks for their last day worked.</p>
+        <table class="rs-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Classroom</th>
+                    <th style="width:170px;">Status</th>
+                    <th style="width:130px;text-align:center;"></th>
+                </tr>
+            </thead>
+            <tbody id="staffStatusBody"><tr><td colspan="4" class="rs-empty">Loading…</td></tr></tbody>
+        </table>
+    </div>
+</dialog>
 
 <script src="app.js"></script>
 <script src="/staff/auth.js"></script>
@@ -190,7 +214,51 @@ async function init() {
     loadDirector();
 }
 
-/* ── STAFF STATUS ── mark a teacher inactive (with a last day) or reactivate them. */
+/* ── + / − TEACHER ── add a teacher, mark one inactive (with a last day) or reactivate them. */
+function openTeacherDlg() {
+    const d = document.getElementById('teacherDlg');
+    if (!d.open) d.showModal();
+    renderStaffStatus();
+    const n = document.getElementById('newTeacherName');
+    if (n) n.focus();
+}
+function closeTeacherDlg() {
+    const d = document.getElementById('teacherDlg');
+    if (d.open) d.close();
+}
+async function addTeacher() {
+    const inp = document.getElementById('newTeacherName'), btn = document.getElementById('newTeacherBtn');
+    const name = inp.value.replace(/\s+/g, ' ').trim();
+    if (!name) { showNotification('Type the teacher\u2019s name first', 'error'); inp.focus(); return; }
+    const dup = allStaff.find(s => String(s.Name).trim().toLowerCase() === name.toLowerCase());
+    if (dup) {
+        showNotification(isStaffActive(dup)
+            ? name + ' is already on the staff list.'
+            : name + ' is on the list as inactive. Use Reactivate instead of adding them again.', 'error');
+        return;
+    }
+    btn.disabled = true;
+    try {
+        const res = await apiFetch('/api/staff', { method: 'POST', body: JSON.stringify({ name: name }) });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
+    } catch (err) {
+        showNotification('Could not add ' + name + ': ' + (err.message || err), 'error');
+        btn.disabled = false;
+        return;
+    }
+    btn.disabled = false;
+    // Read it back rather than assuming the insert landed.
+    await loadRoomsStaff();
+    const added = allStaff.find(s => String(s.Name).trim().toLowerCase() === name.toLowerCase());
+    renderStaffStatus();
+    if (!added) { showNotification('Saved, but ' + name + ' did not appear when the list was re-read. Reload the page to check.', 'error'); return; }
+    inp.value = '';
+    showNotification(name + ' added. Pick them as Teacher 1 or 2 in a room.', 'success');
+    if (!dirtyRooms.size) renderSettings(); else showNotification('Teacher lists refresh once your unsaved room changes are saved.', 'info');
+}
+
+/* ── STAFF STATUS ── (the table inside that dialog) */
 function roomNameFor(num) {
     const n = String(num == null ? '' : num).trim();
     if (!n) return '';
