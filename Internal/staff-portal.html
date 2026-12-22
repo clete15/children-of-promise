@@ -3955,11 +3955,15 @@ async function loadMySchedule() {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         const row = (data.rows || [])[0] || {};
-        const noSchool = new Set(String(data.noSchoolDays || '').split(',')
-            .map(n => parseInt(n, 10)).filter(n => !isNaN(n)));
+        const closedNums = String(data.noSchoolDays || '').split(',')
+            .map(n => parseInt(n, 10)).filter(n => !isNaN(n));
+        const noSchool = new Set(closedNums.filter(n => n >= 0 && n <= 4));
+        // 5-9 = the centre itself is closed that day (day + 5), as set on the scheduler.
+        const cpClosed = new Set(closedNums.filter(n => n >= 5 && n <= 9).map(n => n - 5));
         schData = {
             weekStart: data.weekStart || week,
             noSchool: noSchool,
+            cpClosed: cpClosed,
             days: { Mon: row.Mon || '', Tue: row.Tue || '', Wed: row.Wed || '', Thu: row.Thu || '', Fri: row.Fri || '' }
         };
         schState = 'ready';
@@ -3980,8 +3984,9 @@ function scheduleHtml() {
         const isOff = /^off$/i.test(val);
         const closed = schData.noSchool.has(i);
         if (val && !isOff) anyShift = true;
-        let display = closed ? 'NO SCHOOL' : (val || '—');
-        const style = isOff
+        const cpClosed = schData.cpClosed && schData.cpClosed.has(i);
+        let display = cpClosed ? 'CLOSED' : closed ? 'NO SCHOOL' : (val || '—');
+        const style = cpClosed ? 'color:#92400e;background:#fef3c7;font-weight:700;font-size:0.72rem;' : isOff
             ? 'background:#f7e463;color:#4a4a00;font-weight:700;'
             : closed ? 'color:#b45309;font-weight:700;font-size:0.72rem;' : '';
         cells += '<td style="text-align:center;padding:10px 6px;border:1px solid var(--sp-border);' + style + '">'

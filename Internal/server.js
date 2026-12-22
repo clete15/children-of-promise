@@ -11363,7 +11363,8 @@ ELSE
                 return sendJSON(res, 400, { error: 'weekStart must be an ISO date (YYYY-MM-DD)' });
             }
             const year = resolveSchoolYear(d.schoolYear);
-            const noSchool = String(d.noSchoolDays || '').replace(/[^0-4,]/g, '').trim();
+            // 0-4 = MCS closed Mon..Fri, 5-9 = Children of Promise closed Mon..Fri (day + 5).
+            const noSchool = String(d.noSchoolDays || '').replace(/[^0-9,]/g, '').trim();
 
             // Column toggle: record the week's closed-days. This MUST survive even when
             // the week has no staff rows yet, so it is stored on a sentinel StaffId=0

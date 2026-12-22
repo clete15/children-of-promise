@@ -66,6 +66,11 @@
         .ns-chip .dot { width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55; }
         /* A subtle header tint when MCS is closed — a marker, not a block. */
         .day-th.closed { background:rgba(37,99,235,0.06); }
+        /* Children of Promise closed all day: a warmer tint than MCS, since nobody works. */
+        .ns-chip.cp:hover { border-color:#b45309;color:#92400e; }
+        .ns-chip.cp.on { background:#fef3c7;border-color:#f59e0b;color:#92400e; }
+        .day-th.cp-closed { background:rgba(245,158,11,0.12); }
+        td.cp-closed { background:rgba(245,158,11,0.07); }
 
         .sch-table td { padding:4px 6px;border-bottom:1px solid var(--sp-border);vertical-align:middle;text-align:center; }
         .sch-table tbody tr:hover td { background:var(--sp-surface-2); }
@@ -252,6 +257,7 @@
             <div class="sch-legend">
                 <span><span class="sw" style="background:#fde68a;border:1px solid #f0b429;"></span>OFF — scheduled day off</span>
                 <span><span class="sw" style="background:rgba(37,99,235,0.12);border:1px solid #93b4f0;"></span>MCS Closed — Millstadt schools closed (we stay open)</span>
+                <span><span class="sw" style="background:#fef3c7;border:1px solid #f59e0b;"></span>C of P Closed — we are closed; everyone is OFF</span>
                 <span>Leave both times blank for an unscheduled day.</span>
             </div>
         </div>
@@ -413,6 +419,13 @@ function standingWeekFor(first, letter) {
 let staff = [];
 let weekStart = null;
 let noSchoolDays = new Set();
+/* Days Children of Promise ITSELF is closed (0=Mon..4=Fri): nobody works, so every
+   shift that day is OFF. Different from noSchoolDays, which is MCS (the grade school)
+   closed while WE stay open. Stored in the same per-week NoSchoolDays text as day+5, so
+   "0,1,7" = MCS closed Mon and Tue, centre closed Wednesday. Older readers ignore 5-9. */
+let cpClosedDays = new Set();
+const closedListText = () => Array.from(noSchoolDays).sort((a, b) => a - b)
+    .concat(Array.from(cpClosedDays).sort((a, b) => a - b).map(i => i + 5)).join(',');
 let schedule = {};           // StaffId -> { Mon..Fri }  (compact text per day)
 /* StaffId -> section label, for people the director has put under a room other than their
    own FOR THIS WEEK ("+ Add staff" under a room). Saved on the week's row (Section). A
@@ -577,7 +590,7 @@ function bucketLabel(bucket) {
 }
 function bucketByLabel(label) { return BUCKETS.find(b => b.label === label); }
 async function loadWeek() {
-    schedule = {}; placed = {}; noSchoolDays = new Set();
+    schedule = {}; placed = {}; noSchoolDays = new Set(); cpClosedDays = new Set();
     try {
         const res = await apiFetch('/api/staff-schedule?weekStart=' + encodeURIComponent(weekStart));
         if (res.ok) {
@@ -587,7 +600,9 @@ async function loadWeek() {
                 if (String(r.Section || '').trim()) placed[String(r.StaffId)] = String(r.Section).trim();
             });
             String(data.noSchoolDays || '').split(',').forEach(n => {
-                const i = parseInt(n, 10); if (!isNaN(i)) noSchoolDays.add(i);
+                const i = parseInt(n, 10);
+                if (isNaN(i)) return;
+                if (i >= 5 && i <= 9) cpClosedDays.add(i - 5); else if (i >= 0 && i <= 4) noSchoolDays.add(i);
             });
         }
     } catch (e) { /* blank week renders empty, which is correct */ }
@@ -668,11 +683,16 @@ function renderHead() {
     let html = '<th class="name-col">Staff</th>';
     for (let i = 0; i < 5; i++) {
         const closed = noSchoolDays.has(i);
-        html += '<th class="day-th' + (closed ? ' closed' : '') + '">'
+        const cp = cpClosedDays.has(i);
+        html += '<th class="day-th' + (closed ? ' closed' : '') + (cp ? ' cp-closed' : '') + '">'
             + '<div class="dow">' + DAY_FULL[i] + '</div>'
             + '<div class="date">' + fmtDay(dayDate(i)) + '</div>'
             + '<span class="ns-chip' + (closed ? ' on' : '') + '" onclick="toggleNoSchool(' + i + ')">'
             + '<span class="dot"></span>' + (closed ? 'MCS Closed' : 'Mark MCS closed') + '</span>'
+            + '<br><span class="ns-chip cp' + (cp ? ' on' : '') + '" onclick="toggleCpClosed(' + i + ')"'
+            + ' title="' + (cp ? 'Children of Promise is closed this day. Click to reopen it.'
+                              : 'Close Children of Promise this whole day: every shift becomes OFF.') + '">'
+            + '<span class="dot"></span>' + (cp ? 'C of P Closed' : 'Mark C of P closed') + '</span>'
             + '</th>';
     }
     html += '<th class="name-col save-col" style="text-align:center;">Save</th>';
@@ -754,7 +774,7 @@ function cellHtml(id, dayIdx) {
        chosen: clicking an OFF day, picking times and saving put the day straight back to
        OFF. An expanded cell says OFF through its own OFF button (setOff), not this flag. */
     return '<td id="cell_' + id + '_' + dayIdx + '"' + (parsed.off && !isEditing ? ' data-off="1"' : '')
-        + ' class="' + (closed ? 'closed' : '') + '">' + inner + '</td>';
+        + ' class="' + (closed ? 'closed' : '') + (cpClosedDays.has(dayIdx) ? ' cp-closed' : '') + '">' + inner + '</td>';
 }
 
 /* Expand a single cell into its editor and focus the start picker. Other cells stay
@@ -901,7 +921,7 @@ function setOff(id, dayIdx, on) {
 async function toggleNoSchool(dayIdx) {
     const on = !noSchoolDays.has(dayIdx);
     if (on) noSchoolDays.add(dayIdx); else noSchoolDays.delete(dayIdx);
-    const list = Array.from(noSchoolDays).sort((a, b) => a - b).join(',');
+    const list = closedListText();
     try {
         const res = await apiFetch('/api/staff-schedule', {
             method: 'POST',
@@ -913,12 +933,65 @@ async function toggleNoSchool(dayIdx) {
     render();
 }
 
+/* Close (or reopen) Children of Promise for one whole day. Closing sets that day to OFF
+   for everyone on the schedule and SAVES it straight away, so one click closes the day;
+   it asks first, because it overwrites the day's shifts for the whole centre. Reopening
+   only clears the closed marker: the shifts are not remembered, so refill the day with
+   "Fill from standing schedule" or by hand. */
+async function toggleCpClosed(dayIdx) {
+    const day = DAYS[dayIdx];
+    const turningOn = !cpClosedDays.has(dayIdx);
+    const people = staff.filter(s => !isHidden(s));
+    const isOffNow = s => /^off$/i.test(String(((schedule[String(s.Id)] || {})[day]) || '').trim());
+    const changing = turningOn ? people.filter(s => !isOffNow(s)) : [];
+    if (turningOn && !confirm('Close Children of Promise on ' + DAY_FULL[dayIdx] + ' ' + fmtDay(dayDate(dayIdx)) + '?\n\n'
+        + 'Everyone on the schedule is set to OFF that day (' + changing.length + ' shift'
+        + (changing.length === 1 ? '' : 's') + ' change) and it is saved now.')) return;
+
+    if (turningOn) cpClosedDays.add(dayIdx); else cpClosedDays.delete(dayIdx);
+    try {
+        const res = await apiFetch('/api/staff-schedule', {
+            method: 'POST',
+            body: JSON.stringify({ weekStart: weekStart, noSchoolDays: closedListText(), broadcastNoSchool: true })
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'not saved');
+    } catch (e) {
+        // Put the flag back: the week must not look closed when the save did not happen.
+        if (turningOn) cpClosedDays.delete(dayIdx); else cpClosedDays.add(dayIdx);
+        showNotification('Could not ' + (turningOn ? 'close' : 'reopen') + ' the day: ' + e.message, 'error');
+        return;
+    }
+    renderHead();
+    if (!turningOn) {
+        document.querySelectorAll('td[id$="_' + dayIdx + '"]').forEach(td => td.classList.remove('cp-closed'));
+        showNotification(DAY_FULL[dayIdx] + ' reopened. Its shifts are still OFF; refill them with Fill from standing schedule or by hand.', 'success');
+        return;
+    }
+    // Everyone OFF that day, written to the screen and then saved row by row.
+    let failed = 0;
+    for (const s of changing) {
+        const id = String(s.Id);
+        editing.delete(cellKey(id, dayIdx));
+        schedule[id] = Object.assign({ Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' }, schedule[id] || {});
+        schedule[id][day] = 'OFF';
+        const td = document.getElementById('cell_' + id + '_' + dayIdx);
+        if (td) td.outerHTML = cellHtml(id, dayIdx);
+        if (!(await putRow(id))) failed++;
+    }
+    document.querySelectorAll('td[id$="_' + dayIdx + '"]').forEach(td => td.classList.add('cp-closed'));
+    showNotification(failed
+        ? 'Marked closed, but ' + failed + ' shift' + (failed === 1 ? '' : 's') + ' did not save. Press Save all changes.'
+        : DAY_FULL[dayIdx] + ' is closed: ' + changing.length + ' shift' + (changing.length === 1 ? '' : 's') + ' set to OFF and saved.',
+        failed ? 'error' : 'success');
+}
+
 // ── Save ────────────────────────────────────────────────────────────────────────
 function collectRow(id) {
     const person = staff.find(x => String(x.Id) === String(id));
     const body = {
         weekStart: weekStart, staffId: parseInt(id, 10),
-        noSchoolDays: Array.from(noSchoolDays).sort((a, b) => a - b).join(','),
+        noSchoolDays: closedListText(),
         // The room section they were added under this week; '' = their own room.
         section: (person && isPlaced(person)) ? placed[String(id)] : ''
     };
@@ -995,9 +1068,12 @@ async function applyPaperSchedule() {
     const letter = altWeekOf(weekStart);
     people.forEach(s => {
         const row = standingWeekFor(firstName(s), letter);
-        schedule[String(s.Id)] = {
+        const filled = {
             Mon: row.Mon || '', Tue: row.Tue || '', Wed: row.Wed || '', Thu: row.Thu || '', Fri: row.Fri || ''
         };
+        // A day Children of Promise is closed stays OFF: the standing week never reopens it.
+        cpClosedDays.forEach(i => { filled[DAYS[i]] = 'OFF'; });
+        schedule[String(s.Id)] = filled;
     });
     // render() resets the dirty set, so the rows are marked afterwards.
     render();
