@@ -38,6 +38,21 @@
         .btn-row-save { padding:4px 10px;background:var(--sp-accent);color:#fff;border:none;border-radius:5px;font-size:0.72rem;font-weight:700;cursor:pointer;opacity:0.4; }
         .btn-row-save:not([disabled]) { opacity:1; }
         .rs-empty { padding:24px;color:var(--sp-muted);font-size:0.88rem;text-align:center; }
+
+        /* Staff status: who is working here, and the button that changes it. */
+        .rs-section-title { margin:28px 0 4px;font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--primary); }
+        .rs-note { margin:0 0 10px;font-size:0.78rem;color:var(--sp-muted);line-height:1.5;max-width:760px; }
+        .st-name { font-weight:700; }
+        .st-sub { display:block;font-size:0.7rem;color:var(--sp-muted);font-weight:500; }
+        .st-pill { display:inline-block;padding:2px 9px;border-radius:999px;font-size:0.7rem;font-weight:800; }
+        .st-pill.on { background:rgba(22,163,74,0.14);color:#16a34a;border:1px solid rgba(22,163,74,0.4); }
+        .st-pill.off { background:rgba(220,38,38,0.12);color:#dc2626;border:1px solid rgba(220,38,38,0.4); }
+        .st-btn { padding:5px 12px;border:none;border-radius:6px;font-size:0.74rem;font-weight:700;color:#fff;cursor:pointer;white-space:nowrap; }
+        .st-btn.deact { background:#dc2626; }
+        .st-btn.react { background:#16a34a; }
+        .st-btn:hover { filter:brightness(1.08); }
+        .st-btn[disabled] { opacity:0.5;cursor:default; }
+        tr.st-gone td { opacity:0.72; }
     </style>
 </head>
 <body>
@@ -112,6 +127,24 @@
                 </thead>
                 <tbody id="roomsBody"><tr><td colspan="7" class="rs-empty">Loading…</td></tr></tbody>
             </table>
+
+            <!-- Staff status. This is the one place a teacher is marked inactive or brought back; the
+                 Staff Portal no longer has these buttons. -->
+            <div class="rs-section-title">Staff status</div>
+            <p class="rs-note">Mark someone inactive when they stop working here, and reactivate them when they return. Their record and
+                credential history are kept, and they drop out of the staff lists, the Staff Scheduler and the teacher pickers above.
+                Marking someone inactive asks for their last day worked.</p>
+            <table class="rs-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Classroom</th>
+                        <th style="width:190px;">Status</th>
+                        <th style="width:130px;text-align:center;"></th>
+                    </tr>
+                </thead>
+                <tbody id="staffStatusBody"><tr><td colspan="4" class="rs-empty">Loading…</td></tr></tbody>
+            </table>
         </div>
     </div>
 </div>
@@ -124,24 +157,109 @@
    This page owns: room name, up to two teachers, DCFS capacity, age range, and the
    centre-wide grant director. All of it saves through /api/classrooms and /api/site-settings. */
 
-let roomsStaff = [];   // staff list for the teacher pickers
+let roomsStaff = [];   // ACTIVE staff, for the teacher pickers
+let allStaff = [];     // everyone, active and former, for the Staff status table
+let staffLoadFailed = false;
+
+// Active unless explicitly 0 (a record from before the column existed counts as active).
+const isStaffActive = s => String(s.Active === undefined || s.Active === '' || s.Active === null ? '1' : s.Active) !== '0';
 
 async function loadRoomsStaff() {
+    staffLoadFailed = false;
     try {
-        const res = await apiFetch('/api/staff');
-        if (res.ok) {
-            const data = await res.json();
-            roomsStaff = Array.isArray(data)
-                ? data.filter(s => String(s.Name || '').trim() && !/^new teacher$/i.test(s.Name))
-                : [];
-        }
-    } catch (e) { roomsStaff = []; }   // pickers fall back to a plain text field
+        // includeInactive: the Staff status table needs former staff so they can be reactivated.
+        // The pickers still list active staff only, exactly as before.
+        const res = await apiFetch('/api/staff?includeInactive=1');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!Array.isArray(data)) throw new Error((data && data.error) || 'unexpected reply');
+        allStaff = data.filter(s => String(s.Name || '').trim() && !/^new teacher$/i.test(s.Name));
+        roomsStaff = allStaff.filter(isStaffActive);
+    } catch (e) {
+        // Say so, rather than showing an empty staff list as if nobody worked here.
+        staffLoadFailed = true;
+        allStaff = []; roomsStaff = [];     // pickers fall back to "staff list unavailable"
+        console.error('[Rooms] staff not read:', e && e.message);
+    }
 }
 
 async function init() {
     await Promise.all([loadClassrooms(), loadRoomsStaff()]);
     renderSettings();
+    renderStaffStatus();
     loadDirector();
+}
+
+/* ── STAFF STATUS ── mark a teacher inactive (with a last day) or reactivate them. */
+function roomNameFor(num) {
+    const n = String(num == null ? '' : num).trim();
+    if (!n) return '';
+    const r = classrooms.find(x => String(x.RoomNumber) === n);
+    return r ? String(r.Room || '') : 'Room ' + n;
+}
+function fmtDayUs(iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? (+m[2]) + '/' + (+m[3]) + '/' + m[1] : String(iso || '');
+}
+function renderStaffStatus() {
+    const body = document.getElementById('staffStatusBody');
+    if (!body) return;
+    if (staffLoadFailed) {
+        body.innerHTML = '<tr><td colspan="4" class="rs-empty" style="color:#dc2626;font-weight:700;">Could not read the staff list. Reload the page. '
+            + 'Changing someone\u2019s status needs a centre administrator sign-in.</td></tr>';
+        return;
+    }
+    if (!allStaff.length) { body.innerHTML = '<tr><td colspan="4" class="rs-empty">No staff records.</td></tr>'; return; }
+    const rows = allStaff.slice().sort((a, b) =>
+        (isStaffActive(b) - isStaffActive(a)) || String(a.Name).localeCompare(String(b.Name)));
+    body.innerHTML = rows.map(s => {
+        const active = isStaffActive(s);
+        const prim = roomNameFor(s.RoomNumber), sec = roomNameFor(s.SecondaryRoomNumber);
+        const room = [prim, sec ? sec + ' (part time)' : ''].filter(Boolean).join(' \u00b7 ');
+        return `<tr class="${active ? '' : 'st-gone'}" data-staff="${attr(s.Id)}">
+            <td><span class="st-name">${attr(s.Name)}</span>${s.Role ? `<span class="st-sub">${attr(s.Role)}</span>` : ''}</td>
+            <td>${room ? attr(room) : '<span class="st-sub">none</span>'}</td>
+            <td>${active
+                ? '<span class="st-pill on">Active</span>'
+                : `<span class="st-pill off">Inactive</span>${s.InactiveDate ? `<span class="st-sub">since ${attr(fmtDayUs(s.InactiveDate))}</span>` : ''}`}</td>
+            <td style="text-align:center;">${active
+                ? `<button type="button" class="st-btn deact" onclick="setStaffStatus('${attr(s.Id)}', false)">Mark inactive</button>`
+                : `<button type="button" class="st-btn react" onclick="setStaffStatus('${attr(s.Id)}', true)">Reactivate</button>`}</td>
+        </tr>`;
+    }).join('');
+}
+async function setStaffStatus(id, makeActive) {
+    const s = allStaff.find(x => String(x.Id) === String(id));
+    if (!s) return;
+    let date = '';
+    if (!makeActive) {
+        const rooms = [roomNameFor(s.RoomNumber), roomNameFor(s.SecondaryRoomNumber)].filter(Boolean);
+        date = await askLastDay(s.Name, {
+            label: 'Last day worked',
+            note: 'Their record and credential history are kept. They leave the active staff lists, the Staff Scheduler and the teacher pickers.'
+                + (rooms.length ? ' They are linked to ' + rooms.join(' and ') + ', which will show no teacher there until you assign someone.' : '')
+        });
+        if (!date) return;                                  // cancelled: nothing was changed
+    } else if (!confirm('Reactivate ' + s.Name + '?\n\nThey will return to the staff lists and the Staff Scheduler. Check their classroom link above.')) return;
+    try {
+        const res = await apiFetch('/api/staff-active', { method: 'POST', body: JSON.stringify({ staffId: parseInt(s.Id, 10), active: makeActive, date: date }) });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
+        showNotification(s.Name + (makeActive ? ' is active again' : ' is now inactive (last day ' + fmtDayUs(date) + ')'), 'success');
+    } catch (err) {
+        showNotification('Could not change ' + s.Name + '\u2019s status: ' + (err.message || err), 'error');
+        return;
+    }
+    // Re-read what the server holds rather than assuming it: the staff list, then the rooms
+    // (a room's teachers are the ACTIVE staff linked to it, so the chart may change).
+    await loadRoomsStaff();
+    renderStaffStatus();
+    if (dirtyRooms.size) {
+        showNotification('Teacher lists refresh once your unsaved room changes are saved.', 'info');
+    } else {
+        await loadClassrooms();
+        renderSettings();
+    }
 }
 
 function attr(v) {

@@ -4181,46 +4181,15 @@ function fillStaffChooser(sel) {
     sel.innerHTML = act.map(opt).join('')
         + (gone.length ? '<optgroup label="Inactive staff">' + gone.map(opt).join('') + '</optgroup>' : '');
 }
+/* Read-only. Marking someone inactive, and reactivating them, now lives on Classrooms &
+   Staffing (rooms.html, "Staff status"), not on a person's own page. A former staff member's
+   page still says so, and where to bring them back. */
 function staffStatusHtml(s) {
-    if (!isAdmin() || !s || !s.Id) return '';
-    const mineSelf = WHO && String(WHO.staffId || '') === String(s.Id);
-    if (isStaffActive(s)) {
-        return mineSelf ? '' : ' <button type="button" class="sp-active-btn" data-staff-active="0" '
-            + 'title="Mark ' + esc(s.Name) + ' as no longer working here">Mark inactive</button>';
-    }
+    if (!isAdmin() || !s || !s.Id || isStaffActive(s)) return '';
     return ' <span class="sp-inactive-pill">Inactive' + (s.InactiveDate ? ' since ' + esc(fmtUsDay(s.InactiveDate)) : '') + '</span>'
-        + ' <button type="button" class="sp-active-btn" data-staff-active="1">Reactivate</button>';
+        + ' <a href="/staff/rooms.html" class="sp-sub" style="font-size:0.72rem;font-weight:700;margin-left:6px;" '
+        + 'title="Reactivate on Classrooms &amp; Staffing">Reactivate on Classrooms &amp; Staffing</a>';
 }
-document.addEventListener('click', async e => {
-    const b = e.target.closest && e.target.closest('[data-staff-active]');
-    if (!b || !current) return;
-    const s = current, active = b.getAttribute('data-staff-active') === '1';
-    let date = '';
-    if (!active) {
-        date = await askLastDay(s.Name, {
-            label: 'Last day worked',
-            note: 'Their record and credential history are kept. They leave the active staff lists '
-                + 'and the ExceleRate counts. Reassign their classroom on Classrooms & Staffing.'
-        });
-        if (!date) return;
-    } else if (!confirm('Reactivate ' + s.Name + '?')) return;
-    b.disabled = true;
-    try {
-        const res = await myFetch('/api/staff-active', {
-            method: 'POST', body: JSON.stringify({ staffId: s.Id, active: active, date: date })
-        });
-        const d = await res.json().catch(() => ({}));
-        if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
-        s.Active = active ? '1' : '0';
-        s.InactiveDate = active ? '' : date;
-        fillStaffChooser($('spStaff'));
-        $('spStaff').value = String(s.Id);
-        render();
-    } catch (err) {
-        b.disabled = false;
-        alert('Could not change ' + s.Name + '\u2019s status: ' + (err.message || err));
-    }
-});
 
 /* ── Silver trainings ───────────────────────────────────────────────────────
    The ExceleRate Illinois "Training Requirements for Licensed Child Care Centers" grid
