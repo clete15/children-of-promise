@@ -233,6 +233,7 @@
                         title="Write everyone's saved default week into the week shown, to edit and save">Default schedule</button>
                 <button class="sch-btn sch-btn-ghost" id="updateDefault" onclick="updateSavedSchedule()"
                         title="Save the week shown as the default schedule that the Default schedule button uses">Update saved schedule</button>
+                <span id="defaultNote" style="flex-basis:100%;text-align:right;font-size:0.68rem;color:var(--sp-muted);"></span>
                 <button class="sch-btn sch-btn-ghost" id="altBadge" onclick="toggleAltWeek()">Week …</button>
                 <button class="sch-btn sch-btn-ghost" onclick="window.print()">&#x1F5A8;&#xFE0F; Print</button>
                 <button class="sch-btn" id="schSaveAll" onclick="saveAll()" disabled>Save all changes</button>
@@ -416,6 +417,25 @@ function renderAltBadge() {
    button refuses rather than quietly using the old pattern. */
 let defaultSchedule = {};
 let defaultState = 'idle';       // idle | ready | failed
+let defaultInfo = [];            // the saved rows, with SourceWeek and UpdatedAt, for the note under the buttons
+/* Says which week(s) the default was saved from, so a default that came from the wrong week
+   (a holiday week, say) is visible on the page instead of being guessed from the result. */
+function renderDefaultNote() {
+    const el = document.getElementById('defaultNote');
+    if (!el) return;
+    if (defaultState === 'failed') { el.textContent = 'Saved default schedule could not be read.'; el.style.color = '#b91c1c'; return; }
+    if (!defaultInfo.length) { el.textContent = 'No default saved yet: Default schedule uses the built-in pattern. Set one with Update saved schedule.'; return; }
+    const weeks = {};
+    defaultInfo.forEach(r => { const w = r.SourceWeek || 'unknown'; weeks[w] = (weeks[w] || 0) + 1; });
+    const label = w => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(w)) return w;
+        const [y, m, d] = w.split('-').map(Number);
+        return 'the week of ' + d + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m - 1] + ' ' + y;
+    };
+    const newest = defaultInfo.map(r => r.UpdatedAt || '').sort().pop();
+    el.textContent = 'Default schedule: ' + Object.keys(weeks).sort().map(w => label(w) + ' (' + weeks[w] + ' ' + (weeks[w] === 1 ? 'person' : 'people') + ')').join(', ')
+        + (newest ? ', saved ' + newest : '');
+}
 async function loadDefault() {
     try {
         const res = await apiFetch('/api/staff-schedule-default');
@@ -427,9 +447,12 @@ async function loadDefault() {
             defaultSchedule[String(r.StaffId)] = { Mon: r.Mon || '', Tue: r.Tue || '', Wed: r.Wed || '', Thu: r.Thu || '', Fri: r.Fri || '' };
         });
         defaultState = 'ready';
+        defaultInfo = data.rows;
+        renderDefaultNote();
     } catch (e) {
         defaultState = 'failed';
         console.error('[Scheduler] default schedule not read:', e && e.message);
+        renderDefaultNote();
     }
 }
 // A person's default week for the given A/B week: their saved default, else the built-in
@@ -1144,10 +1167,16 @@ async function updateSavedSchedule() {
     });
     if (!rows.length) { showNotification('Nobody has shifts on this week, so there is nothing to save as the default.', 'error'); return; }
     const skipped = people.length - rows.length;
+    // How much of the week is OFF: a mostly-OFF week (a holiday week) is almost never the usual one.
+    const cellsAll = rows.length * 5;
+    const offCells = rows.reduce((n, r) => n + [r.mon, r.tue, r.wed, r.thu, r.fri].filter(v => /^off$/i.test(String(v).trim())).length, 0);
+    const mostlyOff = offCells * 2 > cellsAll;
     if (!confirm('Save ' + weekLabel().replace('Week of ', 'the week of ') + ' as the DEFAULT schedule?\n\n'
         + rows.length + ' people will have their default week replaced by what is on screen'
         + (skipped ? ' (' + skipped + ' with no shifts this week keep their current default)' : '')
-        + '. The Default schedule button will use it from now on.')) return;
+        + '. The Default schedule button will use it from now on.\n\n'
+        + offCells + ' of ' + cellsAll + ' days in this week are OFF.'
+        + (mostlyOff ? '\n\nMore than half of this week is OFF. Is this really an ordinary week, not a holiday week?' : ''))) return;
     try {
         const res = await apiFetch('/api/staff-schedule-default', {
             method: 'POST', body: JSON.stringify({ sourceWeek: weekStart, rows: rows })
@@ -1159,6 +1188,8 @@ async function updateSavedSchedule() {
                 Wed: String(r.wed).replace(/\s*@.*$/, ''), Thu: String(r.thu).replace(/\s*@.*$/, ''), Fri: String(r.fri).replace(/\s*@.*$/, '') };
         });
         defaultState = 'ready';
+        // Reread so the note under the buttons shows exactly what the server now holds.
+        await loadDefault();
         showNotification('Saved ' + rows.length + ' people as the default schedule (from ' + weekLabel().replace('Week of ', '') + ').', 'success');
     } catch (e) {
         showNotification('Could not save the default schedule: ' + e.message, 'error');
