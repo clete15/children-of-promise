@@ -637,7 +637,8 @@ function staffCredentialRow(loginName) {
         `SELECT Id, Name, ISNULL(LoginName,'') AS LoginName,
                 ISNULL(PasswordHash,'') AS PasswordHash,
                 ISNULL(PasswordSalt,'') AS PasswordSalt,
-                ISNULL(CAST(MustChangePassword AS INT), 1) AS MustChangePassword
+                ISNULL(CAST(MustChangePassword AS INT), 1) AS MustChangePassword,
+                ISNULL(CAST(Active AS INT), 1) AS Active
          FROM Staff WHERE LOWER(LoginName) = ${esc(String(loginName || '').trim().toLowerCase())}`);
     if (!r.ok) return { ok: false, error: r.error };
     return { ok: true, row: r.rows[0] || null };
@@ -9510,6 +9511,15 @@ GO
             const expect = row ? row.PasswordHash : hashPassword('no such account', 'absent');
             const ok = !!row && secretsMatch(hashPassword(password, salt), expect);
             if (!ok) return sendJSON(res, 401, { error: 'That name and password did not match' });
+            /* A person marked inactive (Mark inactive on Classrooms & Staffing) can no longer
+               sign in. Checked only AFTER the password matched, and answered with the same
+               generic message, so a stranger cannot learn who used to work here. Their record
+               is untouched; Reactivate lets them in again. A token issued before they were
+               marked inactive simply runs out at its 12-hour limit. */
+            if (String(row.Active) === '0') {
+                console.log('[STAFF AUTH] sign-in refused for inactive staff #' + row.Id);
+                return sendJSON(res, 401, { error: 'That name and password did not match' });
+            }
 
             runSQL(`UPDATE Staff SET LastLoginDate=${esc(new Date().toISOString())}`
                 + ` WHERE Id=${parseInt(row.Id, 10)}`);
