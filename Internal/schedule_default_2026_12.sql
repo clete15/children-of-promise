@@ -6,8 +6,9 @@ USE CofPMillstadt;
    marked OFF by mistake that week: her whole week comes from the week of 30-Nov-2026 instead.
 
    HOW TO RUN (portal SQL box)
-     1. Run it as it is. @Apply = 0, so it ONLY SHOWS what it would save. Nothing changes.
-     2. Read the preview. If it is right, change @Apply to 1 (search for "DECLARE @Apply") and run again.
+     Paste the whole file and run it. @Apply is set to 1, so it WRITES. The preview was already
+     checked on 21 Dec 2026 (9 people: 8 from 7-Dec, Megan from 30-Nov). To look without saving
+     anything, change "DECLARE @Apply BIT = 1" to 0 first.
    Safe to run more than once: it replaces the saved default each time, and touches no week of
    the schedule itself (StaffSchedule is only read), so Personnel Activity hours are not affected.
 
@@ -47,7 +48,7 @@ SET XACT_ABORT ON;
 /* ══════════════════════════════════════════════════════════════════════════════
    0 = preview only.   1 = write.   (The weeks to copy are set just below it.)
    ══════════════════════════════════════════════════════════════════════════════ */
-DECLARE @Apply BIT = 0;
+DECLARE @Apply BIT = 1;
 DECLARE @Base NVARCHAR(10) = N'2026-12-07';        -- everyone's week
 DECLARE @MeganWeek NVARCHAR(10) = N'2026-11-30';   -- Megan's week instead of @Base
 DECLARE @MeganId INT = NULL;   -- leave NULL: found by name. Set her Id only if the script says it could not pick one.
@@ -113,7 +114,7 @@ IF NOT EXISTS (SELECT 1 FROM dbo.StaffSchedule WHERE WeekStart = @MeganWeek AND 
 
 IF @Apply = 0
 BEGIN
-    SELECT N'PREVIEW ONLY: nothing was changed. Set @Apply = 1 and run again to write.';
+    SELECT N'PREVIEW ONLY: nothing was changed. Set @Apply = 1 (near the top) and run again to write.';
     RETURN;
 END
 
