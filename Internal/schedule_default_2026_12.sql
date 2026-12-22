@@ -20,7 +20,14 @@ USE CofPMillstadt;
        whatever is saved for those two days is always overridden. Saved anyway, harmlessly.
      - Only people with at least one shift in their source week are saved; anyone else is left
        out and falls back to the built-in pattern on the page.
-   PREVIEW COLUMNS (the SQL box prints no headers):  StaffId | Name | Source week | Mon | Tue | Wed | Thu | Fri */
+   PREVIEW (the SQL box prints no headers), in this order:
+     1. "Megan is staff Id N (Name)"  - confirm it is the right Megan
+     2. one line per person:  StaffId | Name | Source week | Mon | Tue | Wed | Thu | Fri
+        (Megan's line must say 2026-11-30; everyone else 2026-12-07)
+     3. TOTALS  - people saved, how many from each week
+     4. any WARNING lines (a source week with nothing saved)
+   If step 2 prints nothing, that week has no saved shifts in the database. A week shown on the
+   scheduler is only saved once "Save all changes" has been pressed on it. */
 
 /* The table, the same definition the server uses; does nothing if it exists. */
 IF OBJECT_ID(N'dbo.StaffScheduleDefault', N'U') IS NULL
@@ -34,6 +41,7 @@ IF OBJECT_ID(N'dbo.StaffScheduleDefault', N'U') IS NULL
 GO
 
 SET NOCOUNT ON;
+SET XACT_ABORT ON;
 
 /* ══════════════════════════════════════════════════════════════════════════════
    0 = preview only.   1 = write.   (The weeks to copy are set just below it.)
@@ -41,18 +49,23 @@ SET NOCOUNT ON;
 DECLARE @Apply BIT = 0;
 DECLARE @Base NVARCHAR(10) = N'2026-12-07';        -- everyone's week
 DECLARE @MeganWeek NVARCHAR(10) = N'2026-11-30';   -- Megan's week instead of @Base
+DECLARE @MeganId INT = NULL;   -- leave NULL: found by name. Set her Id only if the script says it could not pick one.
 
 /* Megan must be exactly one active staff member, or the script stops without choosing one. */
-DECLARE @MeganId INT, @MeganCount INT;
-SELECT @MeganCount = COUNT(*) FROM dbo.Staff WHERE Name LIKE N'Megan%' AND ISNULL(CAST(Active AS INT),1) = 1;
-IF @MeganCount <> 1
+DECLARE @MeganCount INT;
+IF @MeganId IS NULL
 BEGIN
-    SELECT N'STOPPED: expected exactly one active staff member named Megan, found ' + CAST(@MeganCount AS NVARCHAR(10))
-         + N'. Put her Id in @MeganId below and run again.';
-    SELECT Id, Name FROM dbo.Staff WHERE Name LIKE N'Megan%' ORDER BY Name;
-    RETURN;
+    SELECT @MeganCount = COUNT(*) FROM dbo.Staff WHERE Name LIKE N'Megan%' AND ISNULL(CAST(Active AS INT),1) = 1;
+    IF @MeganCount <> 1
+    BEGIN
+        SELECT N'STOPPED: expected exactly one active staff member named Megan, found ' + CAST(@MeganCount AS NVARCHAR(10))
+             + N'. Set @MeganId (just above) to her Id from the list below and run again.';
+        SELECT Id, Name FROM dbo.Staff WHERE Name LIKE N'Megan%' ORDER BY Name;
+        RETURN;
+    END
+    SELECT @MeganId = Id FROM dbo.Staff WHERE Name LIKE N'Megan%' AND ISNULL(CAST(Active AS INT),1) = 1;
 END
-SELECT @MeganId = Id FROM dbo.Staff WHERE Name LIKE N'Megan%' AND ISNULL(CAST(Active AS INT),1) = 1;
+SELECT N'Megan is staff Id ' + CAST(@MeganId AS NVARCHAR(10)) + N' (' + Name + N')' FROM dbo.Staff WHERE Id = @MeganId;
 
 IF OBJECT_ID('tempdb..#def') IS NOT NULL DROP TABLE #def;
 SELECT * INTO #def FROM (
