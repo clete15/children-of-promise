@@ -426,7 +426,7 @@ function renderDefaultNote() {
     if (defaultState === 'failed') { el.textContent = 'Saved default schedule could not be read.'; el.style.color = '#b91c1c'; return; }
     if (!defaultInfo.length) { el.textContent = 'No default saved yet: Default schedule uses the built-in pattern. Set one with Update saved schedule.'; return; }
     const weeks = {};
-    defaultInfo.forEach(r => { const w = r.SourceWeek || 'unknown'; weeks[w] = (weeks[w] || 0) + 1; });
+    defaultInfo.forEach(r => { const w = r.SourceWeek || 'a week that was not recorded'; weeks[w] = (weeks[w] || 0) + 1; });
     const label = w => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(w)) return w;
         const [y, m, d] = w.split('-').map(Number);

@@ -9,8 +9,9 @@ USE CofPMillstadt;
      Paste the whole file and run it. @Apply is set to 1, so it WRITES. The preview was already
      checked on 21 Dec 2026 (9 people: 8 from 7-Dec, Megan from 30-Nov). To look without saving
      anything, change "DECLARE @Apply BIT = 1" to 0 first.
-   Safe to run more than once: it replaces the saved default each time, and touches no week of
-   the schedule itself (StaffSchedule is only read), so Personnel Activity hours are not affected.
+   Safe to run more than once. It REPLACES the whole saved default: afterwards it holds exactly the
+   people in the preview and nobody else. It touches no week of the schedule itself (StaffSchedule
+   is only read), so Personnel Activity hours are not affected.
 
    AFTER THIS, you maintain the default from the scheduler itself: open any week, make it right,
    and press "Update saved schedule". This file is only the first seed.
@@ -118,14 +119,25 @@ BEGIN
     RETURN;
 END
 
-/* ── WRITE ── one transaction: all of it, or none of it. */
+/* Never wipe the saved default and then write nothing. */
+IF NOT EXISTS (SELECT 1 FROM #def)
+BEGIN
+    SELECT N'STOPPED: there is nothing to save (see the WARNING lines above), so the saved default was left alone.';
+    RETURN;
+END
+
+/* What is saved right now, so a replaced default is on record in the output. */
+SELECT N'BEFORE', COUNT(*) AS PeopleSaved, ISNULL(MIN(NULLIF(SourceWeek,N'')), N'(no source week)') AS FirstSource
+  FROM dbo.StaffScheduleDefault;
+
+/* ── WRITE ── one transaction: all of it, or none of it.
+   The saved default is REPLACED, not merged: afterwards it holds exactly the people in the
+   preview, whatever was saved before (a stray "Update saved schedule" from the wrong week,
+   or someone who has left, cannot linger). */
 BEGIN TRAN;
-    MERGE dbo.StaffScheduleDefault AS t
-    USING #def AS s ON t.StaffId = s.StaffId
-    WHEN MATCHED THEN UPDATE SET Mon = s.Mon, Tue = s.Tue, Wed = s.Wed, Thu = s.Thu, Fri = s.Fri,
-                                 SourceWeek = s.SourceWeek, UpdatedAt = GETDATE(), UpdatedBy = N'seed script'
-    WHEN NOT MATCHED THEN INSERT (StaffId, Mon, Tue, Wed, Thu, Fri, SourceWeek, UpdatedBy)
-                          VALUES (s.StaffId, s.Mon, s.Tue, s.Wed, s.Thu, s.Fri, s.SourceWeek, N'seed script');
+    DELETE FROM dbo.StaffScheduleDefault;
+    INSERT INTO dbo.StaffScheduleDefault (StaffId, Mon, Tue, Wed, Thu, Fri, SourceWeek, UpdatedBy)
+    SELECT StaffId, Mon, Tue, Wed, Thu, Fri, SourceWeek, N'seed script' FROM #def;
 COMMIT;
 
 /* ── PROOF ── read back from the real table. */
