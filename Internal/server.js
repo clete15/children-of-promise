@@ -1803,6 +1803,30 @@ GO
 `;
 }
 
+/* COVERAGE LINES on the Staff Scheduler: "Megan covers Infants Mon 8:00-12:00 and Preschool
+   Mon 1:00-4:00". One row per (person, week, room), each with its own Mon..Fri times, kept
+   apart from the person's own StaffSchedule row. A staff member who substitutes for a day is
+   therefore never moved out of their own room: their own row stays exactly as it was, and the
+   room they covered shows an extra line for the hours they were there. Room is one of the
+   scheduler's classroom section labels. Times only: a blank day means not covering. */
+const COVERAGE_ROOMS = ['Infants', 'Toddlers', 'Toddler2s', 'Preschool', 'Afterschool'];
+function staffScheduleCoverageEnsureSQL() {
+    return `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='StaffScheduleCoverage')
+    CREATE TABLE StaffScheduleCoverage (
+        Id INT IDENTITY(1,1) PRIMARY KEY,
+        StaffId INT NOT NULL,
+        WeekStart NVARCHAR(10) NOT NULL,
+        Room NVARCHAR(40) NOT NULL,
+        SchoolYear NVARCHAR(20),
+        Mon NVARCHAR(40), Tue NVARCHAR(40), Wed NVARCHAR(40), Thu NVARCHAR(40), Fri NVARCHAR(40),
+        CreatedAt DATETIME DEFAULT GETDATE(),
+        UpdatedAt DATETIME DEFAULT GETDATE(),
+        UpdatedBy NVARCHAR(100)
+    );
+GO
+`;
+}
+
 /* ── StaffDevelopmentPlan / StaffDevelopmentGoal schemas ──
    PICC PI9 requires a written, dated Professional Development Plan for every PI
    staff member, carrying the person's name, the plan date and timelines, an
@@ -11435,6 +11459,71 @@ ELSE
             // The save has already been answered; refresh the Personnel Activity months this
             // week touches. It cannot fail the schedule save (it logs and moves on).
             personnelSync.onWeekSaved(weekStart);
+        });
+        return;
+    }
+
+    /* GET /api/schedule-coverage?weekStart=YYYY-MM-DD -> { weekStart, rows: [{ Id, StaffId, Room, Mon..Fri }] }
+       The week's coverage lines (see COVERAGE_ROOMS). A failed read is an error, never an empty
+       list, so a week is not shown as having no coverage when it could not be read. */
+    if (req.method === 'GET' && url === '/api/schedule-coverage') {
+        if (!checkClassroomAuth(req, res)) return;
+        const q = new URL(req.url, 'http://x').searchParams;
+        const weekStart = /^\d{4}-\d{2}-\d{2}$/.test(q.get('weekStart') || '') ? q.get('weekStart') : mondayOf(new Date());
+        const r = runSQLRows(
+            `SELECT Id,StaffId,Room,ISNULL(Mon,'') AS Mon,ISNULL(Tue,'') AS Tue,ISNULL(Wed,'') AS Wed,
+                    ISNULL(Thu,'') AS Thu,ISNULL(Fri,'') AS Fri
+             FROM StaffScheduleCoverage WHERE WeekStart=${esc(weekStart)} ORDER BY StaffId,Id`,
+            staffScheduleCoverageEnsureSQL());
+        if (!r.ok) return sendJSON(res, 500, { error: r.error });
+        return sendJSON(res, 200, { weekStart: weekStart, rows: r.rows });
+    }
+
+    /* POST /api/schedule-coverage (centre admin). Three shapes:
+         { weekStart, staffId, room }                    create an empty line      -> { success, id }
+         { id, mon, tue, wed, thu, fri }                 set that line's times
+         { id, delete: true }                            remove the line
+       A line is only ever times in a room. "OFF" and a covering tag make no sense here and are
+       dropped; blank means not covering that day. */
+    if (req.method === 'POST' && url === '/api/schedule-coverage') {
+        if (!checkAuth(req, res)) return;
+        readBody(req, (err, d) => {
+            if (err || !d) return sendJSON(res, 400, { error: 'Invalid JSON' });
+            const by = esc(String(actorLabel(req)).slice(0, 100));
+            const ensure = staffScheduleCoverageEnsureSQL();
+            const id = parseInt(d.id, 10);
+            if (d.delete) {
+                if (!(id > 0)) return sendJSON(res, 400, { error: 'Which line?' });
+                const r = runSQL(ensure + `DELETE FROM StaffScheduleCoverage WHERE Id=${id}`);
+                if (!r.ok) return sendJSON(res, 500, { error: r.error });
+                if (r.sqlError) return sendJSON(res, 500, { error: 'The database refused this change: ' + r.sqlError });
+                return sendJSON(res, 200, { success: true });
+            }
+            const day = v => { const t = String(v == null ? '' : v).replace(/\s*@.*$/, '').trim(); return /^off$/i.test(t) ? '' : t.slice(0, 40); };
+            if (id > 0) {
+                const r = runSQL(ensure + `UPDATE StaffScheduleCoverage SET Mon=${esc(day(d.mon))},Tue=${esc(day(d.tue))},Wed=${esc(day(d.wed))},
+                    Thu=${esc(day(d.thu))},Fri=${esc(day(d.fri))},UpdatedAt=GETDATE(),UpdatedBy=${by} WHERE Id=${id};
+                    SELECT 'COV_UPDATED=' + CAST(@@ROWCOUNT AS VARCHAR(12));`);
+                if (!r.ok) return sendJSON(res, 500, { error: r.error });
+                if (r.sqlError) return sendJSON(res, 500, { error: 'The database refused this change: ' + r.sqlError });
+                if (!/COV_UPDATED=[1-9]/.test(String(r.data || ''))) return sendJSON(res, 404, { error: 'That coverage line no longer exists. Reload the week.' });
+                return sendJSON(res, 200, { success: true });
+            }
+            const weekStart = String(d.weekStart || '').trim();
+            const staffId = parseInt(d.staffId, 10);
+            const room = String(d.room || '').trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return sendJSON(res, 400, { error: 'weekStart must be an ISO date (YYYY-MM-DD)' });
+            if (!(staffId > 0)) return sendJSON(res, 400, { error: 'Which staff member?' });
+            if (COVERAGE_ROOMS.indexOf(room) === -1) return sendJSON(res, 400, { error: 'Pick a classroom.' });
+            const r = runSQL(ensure + `SET NOCOUNT ON;
+                INSERT INTO StaffScheduleCoverage (StaffId,WeekStart,Room,SchoolYear,Mon,Tue,Wed,Thu,Fri,UpdatedBy)
+                VALUES (${staffId},${esc(weekStart)},${esc(room)},${esc(resolveSchoolYear(d.schoolYear))},'','','','','',${by});
+                SELECT 'COV_NEWID=' + CAST(SCOPE_IDENTITY() AS VARCHAR(12));`);
+            if (!r.ok) return sendJSON(res, 500, { error: r.error });
+            if (r.sqlError) return sendJSON(res, 500, { error: 'The database refused this change: ' + r.sqlError });
+            const m = String(r.data || '').match(/COV_NEWID=(\d+)/);
+            if (!m) return sendJSON(res, 500, { error: 'The line was not created.' });
+            return sendJSON(res, 200, { success: true, id: parseInt(m[1], 10) });
         });
         return;
     }

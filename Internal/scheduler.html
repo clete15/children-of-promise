@@ -93,6 +93,15 @@
             color:var(--sp-text-2);background:transparent;border:1px solid var(--sp-border);border-radius:5px; }
         td.name-cell .placed-x:hover { color:var(--sp-text);border-color:var(--sp-accent); }
         tr.flash td { background:rgba(37,99,235,0.14);transition:background 1.6s; }
+        /* Coverage lines: edited under Director, and echoed (read-only) in the room they cover. */
+        tr.covecho td { background:rgba(37,99,235,0.05);font-size:0.74rem;color:var(--sp-text-2); }
+        tr.covecho .echo-chip { font-weight:700;color:var(--sp-text); }
+        tr.covecho .echo-dash { opacity:0.35; }
+        tr.covecho td.name-cell .role { color:#1d4ed8; }
+        tr.covline td.name-cell .role { color:#1d4ed8;font-weight:700; }
+        .cov-add td { background:var(--sp-surface-2); }
+        .cov-add-lbl { font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--sp-muted);margin-right:6px; }
+        .cov-add-hint { display:block;margin-top:4px;font-size:0.66rem;color:var(--sp-muted); }
         .grouprow .g-note { font-size:0.64rem;font-weight:600;color:var(--sp-muted);text-transform:none;letter-spacing:0;margin-left:8px; }
 
         /* Name cell */
@@ -650,6 +659,18 @@ function bucketByLabel(label) { return BUCKETS.find(b => b.label === label); }
    changes is pressed, and moving to another week does not ask about it (nothing was edited).
    Only the current week and later, and only people who have a saved default: an old blank week
    must stay blank, and the built-in pattern is not guessed for anyone. */
+/* COVERAGE LINES. A person who covers a room (the director, or a teacher substituting for a day)
+   gets a line per room under the Director section, each with its own times. Their own schedule
+   row is never moved. Each line lives in `schedule` under the key "c<id>" so the ordinary cell
+   editor, dirty tracking and Save buttons work on it unchanged; this map says whose it is. */
+let coverageLines = {};          // 'c12' -> { id: 12, staffId: '9', room: 'Infants' }
+const isLineId = id => /^c\d+$/.test(String(id));
+const lineKey = n => 'c' + n;
+function lineLabel(id) {
+    const L = coverageLines[id];
+    const s = L && staff.find(x => String(x.Id) === String(L.staffId));
+    return (s ? s.Name : 'Staff') + ' covering ' + (L ? sectionDisplayName(L.room) : 'a room');
+}
 let previewIds = new Set();      // staff ids whose shown shifts come from the default and are not saved
 function previewActive() { return previewIds.size > 0; }
 function updatePreviewNote() {
@@ -661,7 +682,23 @@ function updatePreviewNote() {
     el.style.display = 'block';
 }
 async function loadWeek() {
-    schedule = {}; placed = {}; noSchoolDays = new Set(); cpClosedDays = new Set(); previewIds = new Set();
+    schedule = {}; placed = {}; noSchoolDays = new Set(); cpClosedDays = new Set(); previewIds = new Set(); coverageLines = {};
+    // This week's coverage lines. A failed read is said out loud: a week must not look like it has
+    // no coverage when the lines simply could not be read.
+    try {
+        const cres = await apiFetch('/api/schedule-coverage?weekStart=' + encodeURIComponent(weekStart));
+        if (!cres.ok) throw new Error('HTTP ' + cres.status);
+        const cd = await cres.json();
+        if (!cd || !Array.isArray(cd.rows)) throw new Error((cd && cd.error) || 'unexpected reply');
+        cd.rows.forEach(r => {
+            const k = lineKey(r.Id);
+            coverageLines[k] = { id: parseInt(r.Id, 10), staffId: String(r.StaffId), room: String(r.Room) };
+            schedule[k] = { Mon: r.Mon || '', Tue: r.Tue || '', Wed: r.Wed || '', Thu: r.Thu || '', Fri: r.Fri || '' };
+        });
+    } catch (e) {
+        console.error('[Scheduler] coverage lines not read:', e && e.message);
+        showNotification('Could not read this week\u2019s coverage lines (' + (e && e.message) + '). They are not shown; reload before changing coverage.', 'error');
+    }
     try {
         const res = await apiFetch('/api/staff-schedule?weekStart=' + encodeURIComponent(weekStart));
         if (res.ok) {
@@ -747,7 +784,10 @@ function groupedStaff() {
    both its own and the folded-in rooms' real names, so it reads as the real rooms it
    now covers. */
 function sectionDisplayName(label) {
-    if (label === FLOAT_LABEL || label === 'Unassigned') return label;
+    // The float group is shown as "Director". Its stored label stays 'Floats / Coverage' so a
+    // person already placed there keeps their placement.
+    if (label === FLOAT_LABEL) return 'Director';
+    if (label === 'Unassigned') return label;
     const own = bucketByLabel(label);
     let names = own ? [bucketLabel(own)] : [label];
     // Append the real names of any bucket folded INTO this one.
@@ -822,7 +862,10 @@ function cellHtml(id, dayIdx) {
     /* Anyone can be covering another room on a given day, so every row gets the picker
        and shows its tag. Only rows with nowhere else to be (no other room in BUCKETS)
        have nothing to offer, which coverChoices handles by returning a shorter list. */
-    const canCover = coverChoices(rowBucket[String(id)]).length > 0;
+    // A coverage line is already for one room, and a blank day means "not covering", so it has
+    // neither a covering picker nor an OFF button.
+    const isLine = isLineId(id);
+    const canCover = !isLine && coverChoices(rowBucket[String(id)]).length > 0;
     let inner;
     if (isEditing) {
         // Expanded editor for this one cell, plus the covering picker.
@@ -830,7 +873,9 @@ function cellHtml(id, dayIdx) {
             + '<select class="sel-start" onchange="onEdit(\'' + id + '\')" aria-label="start">' + timeOptionsHtml(parsed.start) + '</select>'
             + '<span class="dash">–</span>'
             + '<select class="sel-end" onchange="onEdit(\'' + id + '\')" aria-label="end">' + timeOptionsHtml(parsed.end) + '</select>'
-            + '<button type="button" class="off-pill" title="Mark day off" onclick="setOff(\'' + id + '\',' + dayIdx + ',true)">OFF</button>'
+            + (isLine
+                ? '<button type="button" class="off-pill" title="Not covering this day" onclick="clearLineDay(\'' + id + '\',' + dayIdx + ')">\u2715</button>'
+                : '<button type="button" class="off-pill" title="Mark day off" onclick="setOff(\'' + id + '\',' + dayIdx + ',true)">OFF</button>')
             + '</div>'
             + (canCover ? '<div class="cover-row">' + coverSelectHtml(id, cover) + '</div>' : '');
     } else if (parsed.off) {
@@ -900,9 +945,114 @@ function renderBody() {
             html += '<td class="save-col" style="text-align:center;"><button class="btn-row-save" id="save_' + id + '" onclick="saveRow(\'' + id + '\')" disabled>Save</button></td>';
             html += '</tr>';
         });
-        if (g.label !== 'Unassigned') html += addRowHtml(g);
+        if (g.label === FLOAT_LABEL) {
+            // The Director section is where coverage is entered: a line per person per room.
+            html += coverageRowsHtml() + coverageAddHtml();
+        } else {
+            // A room shows who is covering it this week (read-only; it is edited under Director).
+            html += echoRowsHtml(g.label);
+            if (g.label !== 'Unassigned') html += addRowHtml(g);
+        }
     });
     tbody.innerHTML = html;
+}
+
+const ROOM_ORDER = BUCKETS.map(b => b.label);
+function lineStaffName(L) {
+    const s = staff.find(x => String(x.Id) === String(L.staffId));
+    return s ? s.Name : 'Staff #' + L.staffId;
+}
+/* The editable coverage lines, all together under Director, sorted by person then room. */
+function coverageRowsHtml() {
+    const ids = Object.keys(coverageLines).sort((a, b) => {
+        const A = coverageLines[a], B = coverageLines[b];
+        return lineStaffName(A).localeCompare(lineStaffName(B)) || ROOM_ORDER.indexOf(A.room) - ROOM_ORDER.indexOf(B.room);
+    });
+    return ids.map(id => {
+        const L = coverageLines[id];
+        let cells = '';
+        for (let i = 0; i < 5; i++) cells += cellHtml(id, i);
+        return '<tr class="covline" data-staff="' + id + '"><td class="name-cell"><span class="nm">' + esc(lineStaffName(L)) + '</span>'
+            + '<span class="role">covering ' + esc(sectionDisplayName(L.room)) + '</span>'
+            + '<button type="button" class="placed-x" onclick="removeCoverageLine(\'' + id + '\')" '
+            + 'title="Remove this coverage line. ' + esc(lineStaffName(L)) + '\u2019s own schedule is not touched">\u2715 remove</button></td>'
+            + cells
+            + '<td class="save-col" style="text-align:center;"><button class="btn-row-save" id="save_' + id + '" onclick="saveRow(\'' + id + '\')" disabled>Save</button></td></tr>';
+    }).join('');
+}
+// A day on a coverage line, read-only, as it appears in the room being covered.
+function echoCellText(raw) {
+    const p = parseShift(raw);
+    if (p.start == null && p.end == null) return '<span class="echo-dash">\u2014</span>';
+    return '<span class="echo-chip">' + (p.start != null ? timeLabel(p.start) : '?') + '\u2013' + (p.end != null ? timeLabel(p.end) : '?') + '</span>';
+}
+function echoRowHtml(id) {
+    const L = coverageLines[id];
+    let cells = '';
+    for (let i = 0; i < 5; i++) {
+        cells += '<td class="' + (cpClosedDays.has(i) ? 'cp-closed' : '') + '">' + echoCellText((schedule[id] || {})[DAYS[i]] || '') + '</td>';
+    }
+    return '<tr class="covecho" data-echo="' + id + '"><td class="name-cell"><span class="nm">' + esc(lineStaffName(L)) + '</span>'
+        + '<span class="role">covering here \u00b7 set under Director</span></td>' + cells + '<td class="save-col"></td></tr>';
+}
+function echoRowsHtml(label) {
+    return Object.keys(coverageLines).filter(id => coverageLines[id].room === label)
+        .sort((a, b) => lineStaffName(coverageLines[a]).localeCompare(lineStaffName(coverageLines[b])))
+        .map(echoRowHtml).join('');
+}
+// After a line is saved, bring its read-only copy in the covered room up to date without a full redraw.
+function refreshEcho(id) {
+    document.querySelectorAll('tr[data-echo="' + id + '"]').forEach(tr => { tr.outerHTML = echoRowHtml(id); });
+}
+/* "+ Add coverage line": who, which room, then the hours go on the new line. */
+function coverageAddHtml() {
+    const people = staff.filter(s => !isHidden(s)).sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+    const director = people.find(isFloat);
+    const personOpts = people.map(s => '<option value="' + esc(s.Id) + '"' + (director && s.Id === director.Id ? ' selected' : '') + '>' + esc(s.Name) + '</option>').join('');
+    const roomOpts = BUCKETS.map(b => '<option value="' + esc(b.label) + '">' + esc(sectionDisplayName(b.label)) + '</option>').join('');
+    return '<tr class="addrow cov-add"><td colspan="7"><span class="cov-add-lbl">Coverage</span>'
+        + '<select id="covPerson" class="add-sel" aria-label="Who is covering">' + personOpts + '</select> '
+        + '<select id="covRoom" class="add-sel" aria-label="Room being covered"><option value="">room\u2026</option>' + roomOpts + '</select> '
+        + '<button type="button" class="sch-btn sch-btn-ghost" onclick="addCoverageLine()">+ Add coverage line</button>'
+        + '<span class="cov-add-hint">One line per room. Their own schedule above is not moved; set the hours covering that room on the new line.</span></td></tr>';
+}
+async function addCoverageLine() {
+    const staffId = (document.getElementById('covPerson') || {}).value;
+    const room = (document.getElementById('covRoom') || {}).value;
+    if (!staffId || !room) { showNotification('Pick who is covering and which room first.', 'error'); return; }
+    const dup = Object.keys(coverageLines).find(id => coverageLines[id].staffId === String(staffId) && coverageLines[id].room === room);
+    if (dup) {
+        const row = document.querySelector('tr[data-staff="' + dup + '"]');
+        if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
+        showNotification('That person already has a line for ' + sectionDisplayName(room) + ' this week. Set the hours on it.', 'error');
+        return;
+    }
+    try {
+        const res = await apiFetch('/api/schedule-coverage', { method: 'POST', body: JSON.stringify({ weekStart: weekStart, staffId: parseInt(staffId, 10), room: room }) });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
+        const k = lineKey(data.id);
+        coverageLines[k] = { id: data.id, staffId: String(staffId), room: room };
+        schedule[k] = { Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' };
+        renderKeepingEdits();
+        const row = document.querySelector('tr[data-staff="' + k + '"]');
+        if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
+        showNotification('Line added: ' + lineLabel(k) + '. Click a day to set the hours, then Save.', 'success');
+    } catch (e) { showNotification('Could not add the line: ' + e.message, 'error'); }
+}
+async function removeCoverageLine(id) {
+    const L = coverageLines[id];
+    if (!L) return;
+    if (!confirm('Remove "' + lineLabel(id) + '" from this week?\n\nTheir own schedule is not touched.')) return;
+    try {
+        const res = await apiFetch('/api/schedule-coverage', { method: 'POST', body: JSON.stringify({ id: L.id, delete: true }) });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
+        const label = lineLabel(id);
+        delete coverageLines[id]; delete schedule[id]; dirty.delete(id);
+        renderKeepingEdits();
+        showNotification('Removed: ' + label, 'success');
+    } catch (e) { showNotification('Could not remove the line: ' + e.message, 'error'); }
 }
 
 function firstNameDisplay(s) { return String(s.Name || '').trim().split(/\s+/)[0] || 'them'; }
@@ -924,7 +1074,7 @@ function addRowHtml(g) {
         .join('');
     return '<tr class="addrow"><td colspan="7"><select class="add-sel" data-label="' + esc(g.label) + '" onchange="addToRoom(this)" '
         + 'aria-label="Add a staff member to ' + esc(g.display || g.label) + '">'
-        + '<option value="">+ Add a line for someone in ' + esc(g.display || g.label) + '\u2026</option>' + opts + '</select></td></tr>';
+        + '<option value="">+ Move someone here for the WHOLE week (substituting for a day? use Coverage under Director)\u2026</option>' + opts + '</select></td></tr>';
 }
 
 /* A re-render drops every unsaved edit that is still open in a picker, because the cells
@@ -1065,6 +1215,15 @@ async function toggleCpClosed(dayIdx) {
         if (td) td.outerHTML = cellHtml(id, dayIdx);
         if (!(await putRow(id))) failed++;
     }
+    // Nobody covers a room on a day the centre is closed: clear that day on every coverage line.
+    for (const lid of Object.keys(coverageLines)) {
+        if (String((schedule[lid] || {})[day] || '').trim() === '') continue;
+        editing.delete(cellKey(lid, dayIdx));
+        schedule[lid][day] = '';
+        const td = document.getElementById('cell_' + lid + '_' + dayIdx);
+        if (td) td.outerHTML = cellHtml(lid, dayIdx);
+        if (!(await putLine(lid))) failed++;
+    }
     document.querySelectorAll('td[id$="_' + dayIdx + '"]').forEach(td => td.classList.add('cp-closed'));
     showNotification(failed
         ? 'Marked closed, but ' + failed + ' shift' + (failed === 1 ? '' : 's') + ' did not save. Press Save all changes.'
@@ -1084,7 +1243,40 @@ function collectRow(id) {
     for (let i = 0; i < 5; i++) body[DAYS[i].toLowerCase()] = cellToStored(id, i);
     return body;
 }
+// A coverage line's day: not covering (blank). The cell collapses back to "+ add".
+function clearLineDay(id, dayIdx) {
+    schedule[id] = schedule[id] || {};
+    schedule[id][DAYS[dayIdx]] = '';
+    editing.delete(cellKey(id, dayIdx));
+    const td = document.getElementById('cell_' + id + '_' + dayIdx);
+    if (td) td.outerHTML = cellHtml(id, dayIdx);
+    markDirty(id);
+}
+// Save one coverage line's times. It never touches the person's own schedule row.
+async function putLine(id) {
+    const L = coverageLines[id];
+    if (!L) return false;
+    const body = { id: L.id };
+    ['mon', 'tue', 'wed', 'thu', 'fri'].forEach((d, i) => { body[d] = cellToStored(id, i); });
+    try {
+        const res = await apiFetch('/api/schedule-coverage', { method: 'POST', body: JSON.stringify(body) });
+        const data = await res.json();
+        if (!res.ok || !data.success) { showNotification('Save failed: ' + (data.error || ('HTTP ' + res.status)), 'error'); return false; }
+        schedule[id] = { Mon: body.mon, Tue: body.tue, Wed: body.wed, Thu: body.thu, Fri: body.fri };
+        dirty.delete(String(id));
+        for (let i = 0; i < 5; i++) {
+            editing.delete(cellKey(id, i));
+            const td = document.getElementById('cell_' + id + '_' + i);
+            if (td) td.outerHTML = cellHtml(id, i);
+        }
+        const btn = document.getElementById('save_' + id);
+        if (btn) { btn.disabled = true; btn.classList.add('saved'); btn.textContent = 'Saved ✓'; }
+        refreshEcho(id);
+        return true;
+    } catch (e) { showNotification('Network error', 'error'); return false; }
+}
 async function putRow(id) {
+    if (isLineId(id)) return putLine(id);
     const body = collectRow(id);
     try {
         const res = await apiFetch('/api/staff-schedule', { method: 'POST', body: JSON.stringify(body) });
@@ -1112,7 +1304,7 @@ async function saveRow(id) {
     const ok = await putRow(id);
     if (ok) {
         const s = staff.find(x => String(x.Id) === String(id));
-        showNotification('Saved ' + (s ? s.Name : 'schedule'), 'success');
+        showNotification('Saved ' + (isLineId(id) ? lineLabel(id) : (s ? s.Name : 'schedule')), 'success');
         if (!dirty.size && !previewActive()) { const all = document.getElementById('schSaveAll'); if (all) all.disabled = true; }
     }
 }
@@ -1147,7 +1339,9 @@ async function saveAll() {
     const okIds = [];
     for (const id of ids) { if (await putRow(id)) { saved++; okIds.push(id); } else failed++; }
     if (btn) btn.textContent = 'Save all changes';
-    const mismatched = saved ? await verifySavedWeek(okIds) : [];
+    // The read-back covers people's own rows; coverage lines are confirmed by their own save.
+    const staffOk = okIds.filter(id => !isLineId(id));
+    const mismatched = staffOk.length ? await verifySavedWeek(staffOk) : [];
     let msg = 'Saved ' + saved + ' schedule' + (saved === 1 ? '' : 's') + (failed ? ', ' + failed + ' failed' : '');
     let kind = failed ? 'error' : 'success';
     if (saved && mismatched === null) { msg += '. Could not read the week back to confirm it; reload to check.'; kind = 'error'; }
