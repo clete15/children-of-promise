@@ -248,6 +248,7 @@
                 </div>
                 <span class="wk-label" id="wkLabel">Loading…</span>
             </div>
+            <div id="previewNote" style="display:none;margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:0.8rem;font-weight:600;"></div>
             <table class="sch-table">
                 <colgroup>
                     <col class="name-colg">
@@ -601,6 +602,8 @@ function fmtDay(x) {
 }
 function weekLabel() {
     const a = dayDate(0), b = dayDate(4);
+    // A week that crosses New Year shows both years ("28-Dec 2026 – 1-Jan 2027"), not the start year twice.
+    if (a.getFullYear() !== b.getFullYear()) return 'Week of ' + fmtDay(a) + ' ' + a.getFullYear() + ' – ' + fmtDay(b) + ' ' + b.getFullYear();
     return 'Week of ' + fmtDay(a) + ' – ' + fmtDay(b) + ', ' + a.getFullYear();
 }
 
@@ -642,12 +645,38 @@ function bucketLabel(bucket) {
     return names.length ? names.join(' · ') : bucket.label;
 }
 function bucketByLabel(label) { return BUCKETS.find(b => b.label === label); }
+/* A week nobody has saved yet shows the saved DEFAULT schedule, so the director starts from the
+   usual week instead of a blank grid. It is only a preview: nothing is written until Save all
+   changes is pressed, and moving to another week does not ask about it (nothing was edited).
+   Only the current week and later, and only people who have a saved default: an old blank week
+   must stay blank, and the built-in pattern is not guessed for anyone. */
+let previewIds = new Set();      // staff ids whose shown shifts come from the default and are not saved
+function previewActive() { return previewIds.size > 0; }
+function updatePreviewNote() {
+    const el = document.getElementById('previewNote');
+    if (!el) return;
+    if (!previewActive()) { el.style.display = 'none'; return; }
+    el.textContent = 'This week has not been saved yet, so it is showing the default schedule. '
+        + 'Press Save all changes to keep it, or edit it first.';
+    el.style.display = 'block';
+}
 async function loadWeek() {
-    schedule = {}; placed = {}; noSchoolDays = new Set(); cpClosedDays = new Set();
+    schedule = {}; placed = {}; noSchoolDays = new Set(); cpClosedDays = new Set(); previewIds = new Set();
     try {
         const res = await apiFetch('/api/staff-schedule?weekStart=' + encodeURIComponent(weekStart));
         if (res.ok) {
             const data = await res.json();
+            const savedRows = (data.rows || []).length;
+            if (!savedRows && defaultState === 'ready' && weekStart >= mondayOf(new Date())) {
+                const closedHere = new Set();
+                String(data.noSchoolDays || '').split(',').forEach(n => { const i = parseInt(n, 10); if (i >= 5 && i <= 9) closedHere.add(i - 5); });
+                staff.filter(s => !isHidden(s) && defaultSchedule[String(s.Id)]).forEach(s => {
+                    const row = Object.assign({ Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' }, defaultSchedule[String(s.Id)]);
+                    closedHere.forEach(i => { row[DAYS[i]] = 'OFF'; });     // a closed day stays closed
+                    schedule[String(s.Id)] = row;
+                    previewIds.add(String(s.Id));
+                });
+            }
             (data.rows || []).forEach(r => {
                 schedule[String(r.StaffId)] = { Mon: r.Mon, Tue: r.Tue, Wed: r.Wed, Thu: r.Thu, Fri: r.Fri };
                 if (String(r.Section || '').trim()) placed[String(r.StaffId)] = String(r.Section).trim();
@@ -944,6 +973,10 @@ function render() {
     if (wrap) wrap.setAttribute('data-weeklabel', weekLabel());
     renderHead();
     renderBody();
+    // renderBody() disables Save all; a week showing the unsaved default needs it enabled.
+    const saveAllBtn = document.getElementById('schSaveAll');
+    if (saveAllBtn && previewActive()) saveAllBtn.disabled = false;
+    updatePreviewNote();
 }
 
 // ── Edit tracking ─────────────────────────────────────────────────────────────────
@@ -1059,6 +1092,8 @@ async function putRow(id) {
         if (data.success) {
             schedule[id] = { Mon: body.mon, Tue: body.tue, Wed: body.wed, Thu: body.thu, Fri: body.fri };
             dirty.delete(String(id));
+            previewIds.delete(String(id));
+            updatePreviewNote();
             // Collapse this row's cells back to calm chips now that they're saved.
             for (let i = 0; i < 5; i++) {
                 editing.delete(cellKey(id, i));
@@ -1078,16 +1113,49 @@ async function saveRow(id) {
     if (ok) {
         const s = staff.find(x => String(x.Id) === String(id));
         showNotification('Saved ' + (s ? s.Name : 'schedule'), 'success');
-        if (!dirty.size) { const all = document.getElementById('schSaveAll'); if (all) all.disabled = true; }
+        if (!dirty.size && !previewActive()) { const all = document.getElementById('schSaveAll'); if (all) all.disabled = true; }
     }
 }
+/* Read the week back from the server and compare it with what was just saved. A save that
+   answered "success" proves the server accepted it, not that it can be read again, so the
+   message only says "confirmed" when the database returns the same shifts. Returns the
+   names of anyone who does not match (empty = all confirmed), or null if the read failed. */
+async function verifySavedWeek(ids) {
+    try {
+        const res = await apiFetch('/api/staff-schedule?weekStart=' + encodeURIComponent(weekStart));
+        if (!res.ok) return null;
+        const data = await res.json();
+        const got = {};
+        (data.rows || []).forEach(r => { got[String(r.StaffId)] = r; });
+        const t = v => String(v == null ? '' : v).trim();
+        return ids.filter(id => {
+            const want = schedule[String(id)] || {};
+            const have = got[String(id)];
+            const wantAny = DAYS.some(d => t(want[d]) !== '');
+            if (!have) return wantAny;                    // an all-blank row is deliberately not stored
+            return DAYS.some(d => t(have[d]) !== t(want[d]));
+        }).map(id => { const s = staff.find(x => String(x.Id) === String(id)); return s ? s.Name : id; });
+    } catch (e) { return null; }
+}
 async function saveAll() {
-    const ids = Array.from(dirty);
+    // Edited rows, plus every row still showing the unsaved default (saving the week keeps it all).
+    const ids = Array.from(new Set(Array.from(dirty).concat(Array.from(previewIds))));
     if (!ids.length) return;
+    const btn = document.getElementById('schSaveAll');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     let saved = 0, failed = 0;
-    for (const id of ids) { (await putRow(id)) ? saved++ : failed++; }
-    if (saved) showNotification('Saved ' + saved + ' schedule' + (saved === 1 ? '' : 's') + (failed ? ', ' + failed + ' failed' : ''), failed ? 'error' : 'success');
-    if (!dirty.size) { const all = document.getElementById('schSaveAll'); if (all) all.disabled = true; }
+    const okIds = [];
+    for (const id of ids) { if (await putRow(id)) { saved++; okIds.push(id); } else failed++; }
+    if (btn) btn.textContent = 'Save all changes';
+    const mismatched = saved ? await verifySavedWeek(okIds) : [];
+    let msg = 'Saved ' + saved + ' schedule' + (saved === 1 ? '' : 's') + (failed ? ', ' + failed + ' failed' : '');
+    let kind = failed ? 'error' : 'success';
+    if (saved && mismatched === null) { msg += '. Could not read the week back to confirm it; reload to check.'; kind = 'error'; }
+    else if (saved && mismatched.length) { msg += '. NOT confirmed in the database for: ' + mismatched.join(', ') + '. Reload and check.'; kind = 'error'; }
+    else if (saved) msg += ' and confirmed in the database for the week of ' + weekLabel().replace('Week of ', '').split(',')[0];
+    if (saved || failed) showNotification(msg, kind);
+    const all = document.getElementById('schSaveAll');
+    if (all) all.disabled = !(dirty.size || previewActive());
 }
 
 /* "Default schedule" — write everyone's usual week into THE WEEK ON SCREEN from the saved
@@ -1119,6 +1187,7 @@ async function applyDefaultSchedule() {
     }
     // Shifts already on this week, saved or unsaved: filling replaces them.
     const existing = people.filter(s => {
+        if (previewIds.has(String(s.Id))) return false;     // only the unsaved default is showing: nothing to lose
         const row = schedule[String(s.Id)] || {};
         return DAYS.some(d => String(row[d] || '').trim() !== '');
     });
