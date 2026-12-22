@@ -11332,7 +11332,9 @@ ELSE
        only their own row. Guarded by checkClassroomAuth so any signed-in staff member
        can READ (a teacher viewing their own schedule); editing is a separate POST
        behind checkAuth. Uses runSQLRows because shift text is free-form. */
-    if (req.method === 'GET' && url.startsWith('/api/staff-schedule')) {
+    // Exact match, not startsWith: this used to swallow /api/staff-schedule-default and answer
+    // it with the current week's shifts, so "Default schedule" filled a week from this week.
+    if (req.method === 'GET' && url === '/api/staff-schedule') {
         if (!checkClassroomAuth(req, res)) return;
         const q = new URL(req.url, 'http://x').searchParams;
         const weekStart = /^\d{4}-\d{2}-\d{2}$/.test(q.get('weekStart') || '')
@@ -11437,10 +11439,11 @@ ELSE
         return;
     }
 
-    /* GET /api/staff-schedule-default -> { rows: [{ StaffId, Mon..Fri, SourceWeek }] }
+    /* GET /api/schedule-default -> { rows: [{ StaffId, Mon..Fri, SourceWeek }] }
+       (Not under /api/staff-schedule: that prefix belongs to the week's shifts.)
        The saved default schedule. A failed read is an error, never an empty list: an empty
        answer would make the Default schedule button quietly fall back to a stale pattern. */
-    if (req.method === 'GET' && url === '/api/staff-schedule-default') {
+    if (req.method === 'GET' && url === '/api/schedule-default') {
         if (!checkAuth(req, res)) return;
         const r = runSQLRows(
             `SELECT StaffId,ISNULL(Mon,'') AS Mon,ISNULL(Tue,'') AS Tue,ISNULL(Wed,'') AS Wed,
@@ -11452,11 +11455,11 @@ ELSE
         return sendJSON(res, 200, { rows: r.rows });
     }
 
-    /* POST /api/staff-schedule-default { sourceWeek, rows: [{ staffId, mon..fri }] }
+    /* POST /api/schedule-default { sourceWeek, rows: [{ staffId, mon..fri }] }
        Saves those people's usual week (the scheduler's "Update saved schedule"). Centre
        admin. Only the people sent are changed. A coverage tag ("@Infants") is dropped:
        who covered which room is a fact about one day, not part of a usual week. */
-    if (req.method === 'POST' && url === '/api/staff-schedule-default') {
+    if (req.method === 'POST' && url === '/api/schedule-default') {
         if (!checkAuth(req, res)) return;
         readBody(req, (err, d) => {
             if (err || !d || !Array.isArray(d.rows)) return sendJSON(res, 400, { error: 'Invalid JSON' });

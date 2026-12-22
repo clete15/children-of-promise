@@ -438,7 +438,7 @@ function renderDefaultNote() {
 }
 async function loadDefault() {
     try {
-        const res = await apiFetch('/api/staff-schedule-default');
+        const res = await apiFetch('/api/schedule-default');
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (!data || !Array.isArray(data.rows)) throw new Error((data && data.error) || 'unexpected reply');
@@ -1182,7 +1182,7 @@ async function updateSavedSchedule() {
         + offCells + ' of ' + cellsAll + ' days in this week are OFF.'
         + (mostlyOff ? '\n\nMore than half of this week is OFF. Is this really an ordinary week, not a holiday week?' : ''))) return;
     try {
-        const res = await apiFetch('/api/staff-schedule-default', {
+        const res = await apiFetch('/api/schedule-default', {
             method: 'POST', body: JSON.stringify({ sourceWeek: weekStart, rows: rows })
         });
         const data = await res.json();
