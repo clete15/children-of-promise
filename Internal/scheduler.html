@@ -168,6 +168,26 @@
             font-size:0.68rem;font-weight:700;cursor:pointer;opacity:0.35;transition:opacity .12s; }
         .btn-row-save:not([disabled]) { opacity:1; }
         .btn-row-save.saved { background:#16a34a; }
+        /* Coverage lines (under Director): Save is green and Remove is red, side by side. */
+        .cov-actions { display:flex;gap:4px;justify-content:center;white-space:nowrap; }
+        .btn-row-save.cov-save { background:#16a34a; }
+        .btn-row-remove { padding:4px 8px;background:#dc2626;color:#fff;border:none;border-radius:6px;
+            font-size:0.68rem;font-weight:700;cursor:pointer;transition:filter .12s; }
+        .btn-row-remove:hover { filter:brightness(1.1); }
+        /* "Add coverage line" dialog */
+        .cov-modal { position:fixed;inset:0;z-index:50;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px; }
+        .cov-modal-card { width:100%;max-width:420px;background:var(--sp-surface);color:var(--sp-text);border:1px solid var(--sp-border);
+            border-radius:12px;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,0.4); }
+        .cov-modal-card h3 { margin:0 0 4px;font-size:1rem; }
+        .cov-modal-card p { margin:0 0 12px;font-size:0.76rem;color:var(--sp-muted);line-height:1.45; }
+        .cov-modal-card label { display:block;margin:0 0 10px;font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--sp-muted); }
+        .cov-modal-card input, .cov-modal-card select { display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px 10px;
+            border:1px solid var(--sp-border-in);border-radius:8px;background:var(--sp-field-bg);color:var(--sp-text);font:inherit;font-size:0.85rem;text-transform:none;letter-spacing:0;font-weight:600; }
+        .cov-modal-err { min-height:1.1em;margin:0 0 8px;font-size:0.74rem;font-weight:700;color:#dc2626; }
+        .cov-modal-actions { display:flex;gap:8px;justify-content:flex-end; }
+        .btn-cov-save { padding:8px 18px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-size:0.82rem;font-weight:800;cursor:pointer; }
+        .btn-cov-save[disabled] { opacity:0.5;cursor:default; }
+        .btn-cov-cancel { padding:8px 14px;background:transparent;color:var(--sp-text-2);border:1px solid var(--sp-border);border-radius:8px;font-size:0.82rem;font-weight:700;cursor:pointer; }
 
         .sch-empty { padding:30px;color:var(--sp-muted);font-size:0.9rem;text-align:center; }
 
@@ -179,7 +199,7 @@
         @media print {
             @page { size: landscape; margin: 10mm; }
             body { background:#fff;color:#000; }
-            .site-header, .em-subnav-wrap, .sch-head, .sch-weeknav, .sch-actions, .off-pill, .ns-chip, .btn-row-save, .save-col, .sch-legend, .addrow, .placed-x, .emptygroup { display:none !important; }
+            .site-header, .em-subnav-wrap, .sch-head, .sch-weeknav, .sch-actions, .off-pill, .ns-chip, .btn-row-save, .btn-row-remove, .cov-modal, .save-col, .sch-legend, .addrow, .placed-x, .emptygroup { display:none !important; }
             .sch-layout { padding:0; }
             .sch-card { border:none;box-shadow:none; }
             .sch-body { overflow:visible;padding:0; }
@@ -259,6 +279,25 @@
                 <span class="wk-label" id="wkLabel">Loading…</span>
             </div>
             <datalist id="schStaffNames"></datalist>
+            <div id="covModal" class="cov-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="covModalTitle"
+                 onclick="if(event.target===this)closeCovModal()">
+                <div class="cov-modal-card">
+                    <h3 id="covModalTitle">Add coverage line</h3>
+                    <p>Pick who is covering and which room. Saving adds the line under Director; set its hours there and press that line&rsquo;s Save to put them in the room.</p>
+                    <label>Director / staff member
+                        <input type="text" id="covModalWho" list="schStaffNames" autocomplete="off" placeholder="name (or a sub&rsquo;s name)"
+                               onkeydown="if(event.key==='Enter'){event.preventDefault();saveCovModal();}">
+                    </label>
+                    <label>Room
+                        <select id="covModalRoom"></select>
+                    </label>
+                    <div class="cov-modal-err" id="covModalErr" role="alert"></div>
+                    <div class="cov-modal-actions">
+                        <button type="button" class="btn-cov-cancel" onclick="closeCovModal()">Cancel</button>
+                        <button type="button" class="btn-cov-save" id="covModalSave" onclick="saveCovModal()">Save</button>
+                    </div>
+                </div>
+            </div>
             <div id="previewNote" style="display:none;margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:0.8rem;font-weight:600;"></div>
             <table class="sch-table">
                 <colgroup>
@@ -994,11 +1033,14 @@ function coverageRowsHtml() {
         let cells = '';
         for (let i = 0; i < 5; i++) cells += cellHtml(id, i);
         return '<tr class="covline" data-staff="' + id + '"><td class="name-cell"><span class="nm">' + esc(lineStaffName(L)) + '</span>'
-            + '<span class="role">covering ' + esc(sectionDisplayName(L.room)) + (L.subName ? ' \u00b7 sub' : '') + '</span>'
-            + '<button type="button" class="placed-x" onclick="removeCoverageLine(\'' + id + '\')" '
-            + 'title="Remove this coverage line. ' + esc(lineStaffName(L)) + '\u2019s own schedule is not touched">\u2715 remove</button></td>'
+            + '<span class="role">covering ' + esc(sectionDisplayName(L.room)) + (L.subName ? ' \u00b7 sub' : '') + '</span></td>'
             + cells
-            + '<td class="save-col" style="text-align:center;"><button class="btn-row-save" id="save_' + id + '" onclick="saveRow(\'' + id + '\')" disabled>Save</button></td></tr>';
+            // Save (green) and Remove (red) side by side. Remove never touches the person's own schedule.
+            + '<td class="save-col"><div class="cov-actions">'
+            + '<button class="btn-row-save cov-save" id="save_' + id + '" onclick="saveRow(\'' + id + '\')" disabled>Save</button>'
+            + '<button type="button" class="btn-row-remove" onclick="removeCoverageLine(\'' + id + '\')" '
+            + 'title="Remove this coverage line. ' + esc(lineStaffName(L)) + '\u2019s own schedule is not touched">Remove</button>'
+            + '</div></td></tr>';
     }).join('');
 }
 // A day on a coverage line, read-only, as it appears in the room being covered.
@@ -1027,35 +1069,61 @@ function refreshEcho(id) {
     document.querySelectorAll('tr[data-echo="' + id + '"]').forEach(tr => { tr.outerHTML = echoRowHtml(id); });
 }
 /* "+ Add coverage line": who, which room, then the hours go on the new line. */
+/* The Director section's own add row: ONE button, in the section, like every other room's
+   "+ Add a line". It opens a dialog to choose who and which room. */
 function coverageAddHtml() {
+    return '<tr class="addrow cov-add"><td colspan="7"><button type="button" class="add-sel add-name" onclick="openCovModal()" '
+        + 'style="text-align:left;cursor:pointer;">+ Add coverage line\u2026</button>'
+        + '<span class="cov-add-hint">One line per room; the same person can have lines in several rooms. Their own schedule above is not moved.</span></td></tr>';
+}
+// The dialog: pick the director (or any name, even a sub who is not on staff) and a room.
+function openCovModal() {
     const director = staff.filter(s => !isHidden(s)).find(isFloat);
-    const roomOpts = BUCKETS.map(b => '<option value="' + esc(b.label) + '">' + esc(sectionDisplayName(b.label)) + '</option>').join('');
-    return '<tr class="addrow cov-add"><td colspan="7"><span class="cov-add-lbl">Coverage</span>'
-        + '<input type="text" id="covPerson" class="add-sel add-name" list="schStaffNames" value="' + esc(director ? director.Name : '') + '" '
-        + 'placeholder="name (or a sub\u2019s name)" aria-label="Who is covering" autocomplete="off"> '
-        + '<select id="covRoom" class="add-sel" aria-label="Room being covered"><option value="">room\u2026</option>' + roomOpts + '</select> '
-        + '<button type="button" class="sch-btn sch-btn-ghost" onclick="addCoverageLine()">+ Add coverage line</button>'
-        + '<span class="cov-add-hint">One line per room; the same person can have lines in several rooms. Their own schedule above is not moved. '
-        + 'Type a name that is not on the staff list to add a sub.</span></td></tr>';
+    const who = document.getElementById('covModalWho');
+    const room = document.getElementById('covModalRoom');
+    if (!who || !room) return;
+    who.value = director ? director.Name : '';
+    room.innerHTML = '<option value="">Select a room\u2026</option>'
+        + BUCKETS.map(b => '<option value="' + esc(b.label) + '">' + esc(sectionDisplayName(b.label)) + '</option>').join('');
+    document.getElementById('covModalErr').textContent = '';
+    const save = document.getElementById('covModalSave'); if (save) save.disabled = false;
+    document.getElementById('covModal').style.display = 'flex';
+    // Megan is filled in, so the next thing to choose is the room.
+    (who.value ? room : who).focus();
 }
-async function addCoverageLine() {
-    const text = (document.getElementById('covPerson') || {}).value;
-    const room = (document.getElementById('covRoom') || {}).value;
-    if (!String(text || '').trim() || !room) { showNotification('Pick or type who is covering, and pick the room, first.', 'error'); return; }
-    await createCoverageLine(text, room);
+function closeCovModal() {
+    const m = document.getElementById('covModal');
+    if (m) m.style.display = 'none';
 }
+// Save in the dialog: add the line, close the dialog, and leave you at the new line to set its hours.
+async function saveCovModal() {
+    const err = document.getElementById('covModalErr');
+    const text = (document.getElementById('covModalWho') || {}).value;
+    const room = (document.getElementById('covModalRoom') || {}).value;
+    if (!String(text || '').trim()) { err.textContent = 'Pick or type who is covering.'; return; }
+    if (!room) { err.textContent = 'Pick the room.'; return; }
+    err.textContent = '';
+    const save = document.getElementById('covModalSave'); if (save) save.disabled = true;
+    const result = await createCoverageLine(text, room);
+    if (save) save.disabled = false;
+    if (result === 'created' || result === 'duplicate') closeCovModal();
+    else err.textContent = 'The line could not be added. See the message at the bottom of the screen.';
+}
+document.addEventListener('keydown', e => {
+    const m = document.getElementById('covModal');
+    if (e.key === 'Escape' && m && m.style.display !== 'none') closeCovModal();
+});
 /* Create a coverage line for a person (or a typed sub) in a room, then show it. Used by the
    room's "+ Add a line" box and by the Director section. */
 async function createCoverageLine(text, room) {
     const who = resolveWho(text);
-    if (!who) { showNotification('Type or pick a name first.', 'error'); return; }
-    if (BUCKETS.map(b => b.label).indexOf(room) === -1) { showNotification('Pick a classroom.', 'error'); return; }
+    if (!who) { showNotification('Type or pick a name first.', 'error'); return 'error'; }
+    if (BUCKETS.map(b => b.label).indexOf(room) === -1) { showNotification('Pick a classroom.', 'error'); return 'error'; }
     const dup = Object.keys(coverageLines).find(id => coverageLines[id].room === room && sameWho(coverageLines[id], who));
     if (dup) {
-        const row = document.querySelector('tr[data-staff="' + dup + '"]');
-        if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
+        flashLine(dup);
         showNotification(who.name + ' already has a line for ' + sectionDisplayName(room) + ' this week. Set the hours on it.', 'error');
-        return;
+        return 'duplicate';
     }
     try {
         const res = await apiFetch('/api/schedule-coverage', { method: 'POST',
@@ -1068,8 +1136,9 @@ async function createCoverageLine(text, room) {
         renderKeepingEdits();
         flashLine(k);
         showNotification('Line added: ' + lineLabel(k) + (who.subName ? ' (a sub, not on the staff list)' : '')
-            + '. Click a day to set the hours, then Save.', 'success');
-    } catch (e) { showNotification('Could not add the line: ' + e.message, 'error'); }
+            + '. Click a day to set the hours, then press its Save.', 'success');
+        return 'created';
+    } catch (e) { showNotification('Could not add the line: ' + e.message, 'error'); return 'error'; }
 }
 function flashLine(k) {
     const row = document.querySelector('tr[data-staff="' + k + '"]');
