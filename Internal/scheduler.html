@@ -99,6 +99,7 @@
         tr.covecho .echo-dash { opacity:0.35; }
         tr.covecho td.name-cell .role { color:#1d4ed8; }
         tr.covline td.name-cell .role { color:#1d4ed8;font-weight:700; }
+        .add-name { min-width:300px;border-style:dashed; }
         .cov-add td { background:var(--sp-surface-2); }
         .cov-add-lbl { font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:var(--sp-muted);margin-right:6px; }
         .cov-add-hint { display:block;margin-top:4px;font-size:0.66rem;color:var(--sp-muted); }
@@ -257,6 +258,7 @@
                 </div>
                 <span class="wk-label" id="wkLabel">Loading…</span>
             </div>
+            <datalist id="schStaffNames"></datalist>
             <div id="previewNote" style="display:none;margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:0.8rem;font-weight:600;"></div>
             <table class="sch-table">
                 <colgroup>
@@ -668,8 +670,7 @@ const isLineId = id => /^c\d+$/.test(String(id));
 const lineKey = n => 'c' + n;
 function lineLabel(id) {
     const L = coverageLines[id];
-    const s = L && staff.find(x => String(x.Id) === String(L.staffId));
-    return (s ? s.Name : 'Staff') + ' covering ' + (L ? sectionDisplayName(L.room) : 'a room');
+    return (L ? lineStaffName(L) : 'Staff') + ' covering ' + (L ? sectionDisplayName(L.room) : 'a room');
 }
 let previewIds = new Set();      // staff ids whose shown shifts come from the default and are not saved
 function previewActive() { return previewIds.size > 0; }
@@ -692,7 +693,7 @@ async function loadWeek() {
         if (!cd || !Array.isArray(cd.rows)) throw new Error((cd && cd.error) || 'unexpected reply');
         cd.rows.forEach(r => {
             const k = lineKey(r.Id);
-            coverageLines[k] = { id: parseInt(r.Id, 10), staffId: String(r.StaffId), room: String(r.Room) };
+            coverageLines[k] = { id: parseInt(r.Id, 10), staffId: String(r.StaffId), room: String(r.Room), subName: String(r.SubName || '') };
             schedule[k] = { Mon: r.Mon || '', Tue: r.Tue || '', Wed: r.Wed || '', Thu: r.Thu || '', Fri: r.Fri || '' };
         });
     } catch (e) {
@@ -927,6 +928,11 @@ function renderBody() {
        should not be offered to them as somewhere to cover. */
     rowBucket = {};
     groups.forEach(g => g.people.forEach(s => { rowBucket[String(s.Id)] = g.label; }));
+    // The names offered by the "+ Add a line" boxes: everyone on the schedule.
+    const nameList = document.getElementById('schStaffNames');
+    if (nameList) nameList.innerHTML = staff.filter(s => !isHidden(s))
+        .sort((a, b) => String(a.Name).localeCompare(String(b.Name)))
+        .map(s => '<option value="' + esc(s.Name) + '"></option>').join('');
     const tbody = document.getElementById('schBody');
     if (!groups.length) { tbody.innerHTML = '<tr><td class="sch-empty" colspan="7">No staff to schedule.</td></tr>'; return; }
     let html = '';
@@ -958,10 +964,25 @@ function renderBody() {
 }
 
 const ROOM_ORDER = BUCKETS.map(b => b.label);
+// A sub who is not on the staff list carries their typed name; everyone else is looked up.
 function lineStaffName(L) {
+    if (L.subName) return L.subName;
     const s = staff.find(x => String(x.Id) === String(L.staffId));
     return s ? s.Name : 'Staff #' + L.staffId;
 }
+// Who a typed or picked name is: a staff member (exact name, or a first name only one person has),
+// otherwise a sub who is not on the staff list.
+function resolveWho(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t) return null;
+    const people = staff.filter(s => !isHidden(s));
+    const exact = people.find(s => String(s.Name).toLowerCase() === t.toLowerCase());
+    if (exact) return { staffId: parseInt(exact.Id, 10), subName: '', name: exact.Name };
+    const byFirst = people.filter(s => firstName(s) === t.toLowerCase());
+    if (byFirst.length === 1) return { staffId: parseInt(byFirst[0].Id, 10), subName: '', name: byFirst[0].Name };
+    return { staffId: 0, subName: t, name: t };
+}
+const sameWho = (L, who) => who.staffId ? L.staffId === String(who.staffId) : (!L.subName ? false : L.subName.toLowerCase() === who.subName.toLowerCase());
 /* The editable coverage lines, all together under Director, sorted by person then room. */
 function coverageRowsHtml() {
     const ids = Object.keys(coverageLines).sort((a, b) => {
@@ -973,7 +994,7 @@ function coverageRowsHtml() {
         let cells = '';
         for (let i = 0; i < 5; i++) cells += cellHtml(id, i);
         return '<tr class="covline" data-staff="' + id + '"><td class="name-cell"><span class="nm">' + esc(lineStaffName(L)) + '</span>'
-            + '<span class="role">covering ' + esc(sectionDisplayName(L.room)) + '</span>'
+            + '<span class="role">covering ' + esc(sectionDisplayName(L.room)) + (L.subName ? ' \u00b7 sub' : '') + '</span>'
             + '<button type="button" class="placed-x" onclick="removeCoverageLine(\'' + id + '\')" '
             + 'title="Remove this coverage line. ' + esc(lineStaffName(L)) + '\u2019s own schedule is not touched">\u2715 remove</button></td>'
             + cells
@@ -990,10 +1011,11 @@ function echoRowHtml(id) {
     const L = coverageLines[id];
     let cells = '';
     for (let i = 0; i < 5; i++) {
-        cells += '<td class="' + (cpClosedDays.has(i) ? 'cp-closed' : '') + '">' + echoCellText((schedule[id] || {})[DAYS[i]] || '') + '</td>';
+        cells += '<td class="' + (cpClosedDays.has(i) ? 'cp-closed' : '') + '" style="cursor:pointer;" title="Set these hours (opens the line under Director)" '
+            + 'onclick="jumpToLine(\'' + id + '\',' + i + ')">' + echoCellText((schedule[id] || {})[DAYS[i]] || '') + '</td>';
     }
     return '<tr class="covecho" data-echo="' + id + '"><td class="name-cell"><span class="nm">' + esc(lineStaffName(L)) + '</span>'
-        + '<span class="role">covering here \u00b7 set under Director</span></td>' + cells + '<td class="save-col"></td></tr>';
+        + '<span class="role">covering here' + (L.subName ? ' \u00b7 sub' : '') + ' \u00b7 click a day to set hours</span></td>' + cells + '<td class="save-col"></td></tr>';
 }
 function echoRowsHtml(label) {
     return Object.keys(coverageLines).filter(id => coverageLines[id].room === label)
@@ -1006,39 +1028,57 @@ function refreshEcho(id) {
 }
 /* "+ Add coverage line": who, which room, then the hours go on the new line. */
 function coverageAddHtml() {
-    const people = staff.filter(s => !isHidden(s)).sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
-    const director = people.find(isFloat);
-    const personOpts = people.map(s => '<option value="' + esc(s.Id) + '"' + (director && s.Id === director.Id ? ' selected' : '') + '>' + esc(s.Name) + '</option>').join('');
+    const director = staff.filter(s => !isHidden(s)).find(isFloat);
     const roomOpts = BUCKETS.map(b => '<option value="' + esc(b.label) + '">' + esc(sectionDisplayName(b.label)) + '</option>').join('');
     return '<tr class="addrow cov-add"><td colspan="7"><span class="cov-add-lbl">Coverage</span>'
-        + '<select id="covPerson" class="add-sel" aria-label="Who is covering">' + personOpts + '</select> '
+        + '<input type="text" id="covPerson" class="add-sel add-name" list="schStaffNames" value="' + esc(director ? director.Name : '') + '" '
+        + 'placeholder="name (or a sub\u2019s name)" aria-label="Who is covering" autocomplete="off"> '
         + '<select id="covRoom" class="add-sel" aria-label="Room being covered"><option value="">room\u2026</option>' + roomOpts + '</select> '
         + '<button type="button" class="sch-btn sch-btn-ghost" onclick="addCoverageLine()">+ Add coverage line</button>'
-        + '<span class="cov-add-hint">One line per room. Their own schedule above is not moved; set the hours covering that room on the new line.</span></td></tr>';
+        + '<span class="cov-add-hint">One line per room; the same person can have lines in several rooms. Their own schedule above is not moved. '
+        + 'Type a name that is not on the staff list to add a sub.</span></td></tr>';
 }
 async function addCoverageLine() {
-    const staffId = (document.getElementById('covPerson') || {}).value;
+    const text = (document.getElementById('covPerson') || {}).value;
     const room = (document.getElementById('covRoom') || {}).value;
-    if (!staffId || !room) { showNotification('Pick who is covering and which room first.', 'error'); return; }
-    const dup = Object.keys(coverageLines).find(id => coverageLines[id].staffId === String(staffId) && coverageLines[id].room === room);
+    if (!String(text || '').trim() || !room) { showNotification('Pick or type who is covering, and pick the room, first.', 'error'); return; }
+    await createCoverageLine(text, room);
+}
+/* Create a coverage line for a person (or a typed sub) in a room, then show it. Used by the
+   room's "+ Add a line" box and by the Director section. */
+async function createCoverageLine(text, room) {
+    const who = resolveWho(text);
+    if (!who) { showNotification('Type or pick a name first.', 'error'); return; }
+    if (BUCKETS.map(b => b.label).indexOf(room) === -1) { showNotification('Pick a classroom.', 'error'); return; }
+    const dup = Object.keys(coverageLines).find(id => coverageLines[id].room === room && sameWho(coverageLines[id], who));
     if (dup) {
         const row = document.querySelector('tr[data-staff="' + dup + '"]');
         if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
-        showNotification('That person already has a line for ' + sectionDisplayName(room) + ' this week. Set the hours on it.', 'error');
+        showNotification(who.name + ' already has a line for ' + sectionDisplayName(room) + ' this week. Set the hours on it.', 'error');
         return;
     }
     try {
-        const res = await apiFetch('/api/schedule-coverage', { method: 'POST', body: JSON.stringify({ weekStart: weekStart, staffId: parseInt(staffId, 10), room: room }) });
+        const res = await apiFetch('/api/schedule-coverage', { method: 'POST',
+            body: JSON.stringify({ weekStart: weekStart, staffId: who.staffId || 0, subName: who.subName, room: room }) });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
         const k = lineKey(data.id);
-        coverageLines[k] = { id: data.id, staffId: String(staffId), room: room };
+        coverageLines[k] = { id: data.id, staffId: String(who.staffId || 0), room: room, subName: who.subName };
         schedule[k] = { Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' };
         renderKeepingEdits();
-        const row = document.querySelector('tr[data-staff="' + k + '"]');
-        if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
-        showNotification('Line added: ' + lineLabel(k) + '. Click a day to set the hours, then Save.', 'success');
+        flashLine(k);
+        showNotification('Line added: ' + lineLabel(k) + (who.subName ? ' (a sub, not on the staff list)' : '')
+            + '. Click a day to set the hours, then Save.', 'success');
     } catch (e) { showNotification('Could not add the line: ' + e.message, 'error'); }
+}
+function flashLine(k) {
+    const row = document.querySelector('tr[data-staff="' + k + '"]');
+    if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
+}
+// From a room's read-only copy: go to the editable line under Director and open that day.
+function jumpToLine(k, dayIdx) {
+    flashLine(k);
+    if (coverageLines[k]) editCell(k, dayIdx);
 }
 async function removeCoverageLine(id) {
     const L = coverageLines[id];
@@ -1062,19 +1102,20 @@ function firstNameDisplay(s) { return String(s.Name || '').trim().split(/\s+/)[0
    doubles as "who is in which room". Picking one puts that person's line under this
    room for the week on screen (see addToRoom). */
 function addRowHtml(g) {
-    const here = new Set(g.people.map(s => String(s.Id)));
-    const where = s => {
-        const lab = rowBucket[String(s.Id)] || bucketFor(s);
-        return lab === 'Unassigned' ? 'no room' : sectionDisplayName(lab);
-    };
-    const opts = staff
-        .filter(s => !isHidden(s) && !here.has(String(s.Id)))
-        .sort((a, b) => String(a.Name).localeCompare(String(b.Name)))
-        .map(s => '<option value="' + esc(s.Id) + '">' + esc(s.Name) + ' \u2014 now in ' + esc(where(s)) + '</option>')
-        .join('');
-    return '<tr class="addrow"><td colspan="7"><select class="add-sel" data-label="' + esc(g.label) + '" onchange="addToRoom(this)" '
-        + 'aria-label="Add a staff member to ' + esc(g.display || g.label) + '">'
-        + '<option value="">+ Move someone here for the WHOLE week (substituting for a day? use Coverage under Director)\u2026</option>' + opts + '</select></td></tr>';
+    // A box you can pick from OR type into: a staff member (they keep their own schedule and gain
+    // a line here) or the name of a sub who is not on the staff list. Room is this section.
+    return '<tr class="addrow"><td colspan="7"><input type="text" class="add-sel add-name" list="schStaffNames" '
+        + 'data-label="' + esc(g.label) + '" placeholder="+ Add a line: pick a name, or type a sub\u2019s name\u2026" '
+        + 'aria-label="Add a line in ' + esc(g.display || g.label) + '" autocomplete="off" '
+        + 'onkeydown="if(event.key===\'Enter\'){event.preventDefault();addLineFromRoom(this);}" onchange="addLineFromRoom(this)">'
+        + '<span class="cov-add-hint">Adds a line for this room only. Their own schedule is not moved, and the same person can have a line in as many rooms as needed.</span></td></tr>';
+}
+// Pick-or-type box at the foot of a room: create that person's coverage line for the room.
+async function addLineFromRoom(input) {
+    const text = String(input.value || '').trim();
+    if (!text) return;
+    input.value = '';
+    await createCoverageLine(text, input.dataset.label);
 }
 
 /* A re-render drops every unsaved edit that is still open in a picker, because the cells
@@ -1090,22 +1131,9 @@ function renderKeepingEdits(alsoDirty) {
     pending.concat(alsoDirty || []).forEach(id => markDirty(id));
 }
 
-/* Put somebody's line under a room for the week on screen. They move out of their own
-   room's section for this week (a person has one line a week, so their hours stay one
-   set), and the line is marked unsaved until Save. Their staff card is not touched. */
-function addToRoom(sel) {
-    const id = String(sel.value || '');
-    const label = sel.dataset.label;
-    if (!id || !label) return;
-    const s = staff.find(x => String(x.Id) === id);
-    if (!s) return;
-    if (rawBucketOf(s) === label) delete placed[id]; else placed[id] = label;
-    renderKeepingEdits([id]);
-    const row = document.querySelector('tr[data-staff="' + id + '"]');
-    if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800); }
-    showNotification(s.Name + ' is on the chart under ' + sectionDisplayName(label)
-        + ' for ' + weekLabel().replace('Week of ', 'the week of ') + '. Set the hours and press Save.', 'success');
-}
+/* There is no longer a way to move a person's whole week into another room: the "+ Add a line"
+   box at the foot of each room adds a COVERAGE line instead (addLineFromRoom). A person placed
+   by an earlier version still shows "added here this week" and can be sent home with this. */
 
 // Take a line back out of a room it was added to: the person returns to their own room.
 function returnHome(id) {

@@ -1824,6 +1824,11 @@ function staffScheduleCoverageEnsureSQL() {
         UpdatedBy NVARCHAR(100)
     );
 GO
+/* A SUB who is not on the staff list: typed in on the scheduler. StaffId is 0 for these and the
+   name is held here, so a one-day substitute needs no staff record. */
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='StaffScheduleCoverage' AND COLUMN_NAME='SubName')
+    ALTER TABLE StaffScheduleCoverage ADD SubName NVARCHAR(100) NULL;
+GO
 `;
 }
 
@@ -11471,7 +11476,7 @@ ELSE
         const q = new URL(req.url, 'http://x').searchParams;
         const weekStart = /^\d{4}-\d{2}-\d{2}$/.test(q.get('weekStart') || '') ? q.get('weekStart') : mondayOf(new Date());
         const r = runSQLRows(
-            `SELECT Id,StaffId,Room,ISNULL(Mon,'') AS Mon,ISNULL(Tue,'') AS Tue,ISNULL(Wed,'') AS Wed,
+            `SELECT Id,StaffId,Room,ISNULL(SubName,'') AS SubName,ISNULL(Mon,'') AS Mon,ISNULL(Tue,'') AS Tue,ISNULL(Wed,'') AS Wed,
                     ISNULL(Thu,'') AS Thu,ISNULL(Fri,'') AS Fri
              FROM StaffScheduleCoverage WHERE WeekStart=${esc(weekStart)} ORDER BY StaffId,Id`,
             staffScheduleCoverageEnsureSQL());
@@ -11481,6 +11486,7 @@ ELSE
 
     /* POST /api/schedule-coverage (centre admin). Three shapes:
          { weekStart, staffId, room }                    create an empty line      -> { success, id }
+         { weekStart, subName, room }                    the same, for a sub who is not on staff
          { id, mon, tue, wed, thu, fri }                 set that line's times
          { id, delete: true }                            remove the line
        A line is only ever times in a room. "OFF" and a covering tag make no sense here and are
@@ -11510,14 +11516,19 @@ ELSE
                 return sendJSON(res, 200, { success: true });
             }
             const weekStart = String(d.weekStart || '').trim();
-            const staffId = parseInt(d.staffId, 10);
+            let staffId = parseInt(d.staffId, 10);
             const room = String(d.room || '').trim();
+            // A sub's typed name: letters, spaces and . ' - only, so nothing odd is stored or shown.
+            const subName = String(d.subName == null ? '' : d.subName).replace(/[^A-Za-z\u00C0-\u024F .'\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return sendJSON(res, 400, { error: 'weekStart must be an ISO date (YYYY-MM-DD)' });
-            if (!(staffId > 0)) return sendJSON(res, 400, { error: 'Which staff member?' });
+            if (!(staffId > 0)) {
+                if (subName.length < 2) return sendJSON(res, 400, { error: 'Pick a staff member or type the sub\u2019s name.' });
+                staffId = 0;                                    // a sub: identified by name, not by a staff record
+            }
             if (COVERAGE_ROOMS.indexOf(room) === -1) return sendJSON(res, 400, { error: 'Pick a classroom.' });
             const r = runSQL(ensure + `SET NOCOUNT ON;
-                INSERT INTO StaffScheduleCoverage (StaffId,WeekStart,Room,SchoolYear,Mon,Tue,Wed,Thu,Fri,UpdatedBy)
-                VALUES (${staffId},${esc(weekStart)},${esc(room)},${esc(resolveSchoolYear(d.schoolYear))},'','','','','',${by});
+                INSERT INTO StaffScheduleCoverage (StaffId,SubName,WeekStart,Room,SchoolYear,Mon,Tue,Wed,Thu,Fri,UpdatedBy)
+                VALUES (${staffId},${staffId ? 'NULL' : esc(subName)},${esc(weekStart)},${esc(room)},${esc(resolveSchoolYear(d.schoolYear))},'','','','','',${by});
                 SELECT 'COV_NEWID=' + CAST(SCOPE_IDENTITY() AS VARCHAR(12));`);
             if (!r.ok) return sendJSON(res, 500, { error: r.error });
             if (r.sqlError) return sendJSON(res, 500, { error: 'The database refused this change: ' + r.sqlError });
