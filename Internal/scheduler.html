@@ -229,8 +229,10 @@
                 <div class="sub">Weekly shifts by classroom. Pick a start and end time, or mark a day OFF.</div>
             </div>
             <div class="sch-actions">
-                <button class="sch-btn sch-btn-ghost" id="applyPaper" onclick="applyPaperSchedule()"
-                        title="Write everyone's usual week into the week shown, to edit and save">Fill from standing schedule</button>
+                <button class="sch-btn sch-btn-ghost" id="applyPaper" onclick="applyDefaultSchedule()"
+                        title="Write everyone's saved default week into the week shown, to edit and save">Default schedule</button>
+                <button class="sch-btn sch-btn-ghost" id="updateDefault" onclick="updateSavedSchedule()"
+                        title="Save the week shown as the default schedule that the Default schedule button uses">Update saved schedule</button>
                 <button class="sch-btn sch-btn-ghost" id="altBadge" onclick="toggleAltWeek()">Week …</button>
                 <button class="sch-btn sch-btn-ghost" onclick="window.print()">&#x1F5A8;&#xFE0F; Print</button>
                 <button class="sch-btn" id="schSaveAll" onclick="saveAll()" disabled>Save all changes</button>
@@ -408,9 +410,33 @@ function renderAltBadge() {
     el.title = 'Sue and Tara swap Thursday and Friday every other week. This week is '
         + letter + '. Click to swap if that is the wrong way round.';
 }
-// The standing week for one person, with the alternating days folded in.
-function standingWeekFor(first, letter) {
-    const base = PAPER[first];
+/* The saved DEFAULT schedule: StaffId -> { Mon..Fri }, read from the server (set with
+   "Update saved schedule"). PAPER above is only the starting point for someone who has no
+   saved default yet. 'failed' means it could not be read, and then the Default schedule
+   button refuses rather than quietly using the old pattern. */
+let defaultSchedule = {};
+let defaultState = 'idle';       // idle | ready | failed
+async function loadDefault() {
+    try {
+        const res = await apiFetch('/api/staff-schedule-default');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data || !Array.isArray(data.rows)) throw new Error((data && data.error) || 'unexpected reply');
+        defaultSchedule = {};
+        data.rows.forEach(r => {
+            defaultSchedule[String(r.StaffId)] = { Mon: r.Mon || '', Tue: r.Tue || '', Wed: r.Wed || '', Thu: r.Thu || '', Fri: r.Fri || '' };
+        });
+        defaultState = 'ready';
+    } catch (e) {
+        defaultState = 'failed';
+        console.error('[Scheduler] default schedule not read:', e && e.message);
+    }
+}
+// A person's default week for the given A/B week: their saved default, else the built-in
+// pattern, with Sue and Tara's alternating Thursday/Friday folded in. null = no default.
+function defaultWeekFor(s, letter) {
+    const first = firstName(s);
+    const base = defaultSchedule[String(s.Id)] || PAPER[first];
     if (!base) return null;
     const alt = (ALT_WEEKS[letter] || {})[first] || {};
     return Object.assign({ Mon: '', Tue: '', Wed: '', Thu: '', Fri: '' }, base, alt);
@@ -937,7 +963,7 @@ async function toggleNoSchool(dayIdx) {
    for everyone on the schedule and SAVES it straight away, so one click closes the day;
    it asks first, because it overwrites the day's shifts for the whole centre. Reopening
    only clears the closed marker: the shifts are not remembered, so refill the day with
-   "Fill from standing schedule" or by hand. */
+   the "Default schedule" button or by hand. */
 async function toggleCpClosed(dayIdx) {
     const day = DAYS[dayIdx];
     const turningOn = !cpClosedDays.has(dayIdx);
@@ -965,7 +991,7 @@ async function toggleCpClosed(dayIdx) {
     renderHead();
     if (!turningOn) {
         document.querySelectorAll('td[id$="_' + dayIdx + '"]').forEach(td => td.classList.remove('cp-closed'));
-        showNotification(DAY_FULL[dayIdx] + ' reopened. Its shifts are still OFF; refill them with Fill from standing schedule or by hand.', 'success');
+        showNotification(DAY_FULL[dayIdx] + ' reopened. Its shifts are still OFF; refill them with the Default schedule button or by hand.', 'success');
         return;
     }
     // Everyone OFF that day, written to the screen and then saved row by row.
@@ -1037,8 +1063,9 @@ async function saveAll() {
     if (!dirty.size) { const all = document.getElementById('schSaveAll'); if (all) all.disabled = true; }
 }
 
-/* "Fill from standing schedule" — write everyone's usual week into THE WEEK ON SCREEN
-   from the pattern in PAPER, by first name.
+/* "Default schedule" — write everyone's usual week into THE WEEK ON SCREEN from the saved
+   default (set with "Update saved schedule"), falling back to the PAPER pattern for
+   anyone with no saved default, matched by staff id then first name.
 
    It used to be pinned to one historical week (PAPER_WEEK, the printed chart of 12 Oct
    2026): pressing it jumped away from whatever week you were scheduling and filled that
@@ -1048,8 +1075,16 @@ async function saveAll() {
    Nothing is sent to the server. Filled rows are left DIRTY so they are reviewed and
    saved deliberately — and a week that already has shifts asks first, because overwriting
    a week somebody has already built by hand is not undoable. */
-async function applyPaperSchedule() {
-    const inPattern = s => !!PAPER[firstName(s)];
+async function applyDefaultSchedule() {
+    if (defaultState !== 'ready') {
+        await loadDefault();
+        if (defaultState !== 'ready') {
+            showNotification('The saved default schedule could not be read, so nothing was filled. Reload the page and try again.', 'error');
+            return;
+        }
+    }
+    const letter0 = altWeekOf(weekStart);
+    const inPattern = s => !!defaultWeekFor(s, letter0);
     const people = staff.filter(s => !isHidden(s) && inPattern(s));
     if (!people.length) {
         showNotification('No one on the schedule matches the standing pattern, so nothing was filled.', 'error');
@@ -1062,12 +1097,12 @@ async function applyPaperSchedule() {
     });
     if (existing.length && !confirm('This week already has shifts for ' + existing.length
         + ' of them (' + existing.slice(0, 4).map(s => firstName(s)).join(', ')
-        + (existing.length > 4 ? ', …' : '') + ').\n\nReplace with the standing schedule?\n\n'
+        + (existing.length > 4 ? ', …' : '') + ').\n\nReplace with the default schedule?\n\n'
         + 'Nothing is saved until you press Save all changes.')) return;
 
-    const letter = altWeekOf(weekStart);
+    const letter = letter0;
     people.forEach(s => {
-        const row = standingWeekFor(firstName(s), letter);
+        const row = defaultWeekFor(s, letter);
         const filled = {
             Mon: row.Mon || '', Tue: row.Tue || '', Wed: row.Wed || '', Thu: row.Thu || '', Fri: row.Fri || ''
         };
@@ -1083,8 +1118,51 @@ async function applyPaperSchedule() {
     const untouched = staff.filter(s => !isHidden(s) && !inPattern(s)).map(s => s.Name.split(' ')[0]);
     showNotification('Filled ' + people.length + ' staff for ' + weekLabel().replace('Week of ', '')
         + ' as week ' + letter + ' (' + altSummary(letter) + '). Review, then press Save all changes.'
-        + (untouched.length ? ' Not in the standing schedule, so left alone: ' + untouched.join(', ') + '.' : ''),
+        + (untouched.length ? ' Not in the default schedule, so left alone: ' + untouched.join(', ') + '.' : ''),
         'success');
+}
+
+/* "Update saved schedule" — make the week on screen the DEFAULT schedule, so the Default
+   schedule button writes this week's pattern into other weeks.
+
+   It saves what is on screen, including edits not yet saved to the week. A person with no
+   shifts at all this week is skipped (their saved default stays), and a day marked C of P
+   closed keeps its previous default instead of being saved as OFF. Coverage tags are
+   dropped by the server. Sue and Tara's alternating Thursday/Friday is applied separately
+   by week, so those two days are saved but always overridden by the A/B pattern. */
+async function updateSavedSchedule() {
+    const people = staff.filter(s => !isHidden(s));
+    const rows = [];
+    people.forEach(s => {
+        const id = String(s.Id);
+        const prev = defaultSchedule[id] || {};
+        const cells = DAYS.map((d, i) => cpClosedDays.has(i)
+            ? (prev[d] != null ? prev[d] : ((PAPER[firstName(s)] || {})[d] || ''))
+            : cellToStored(id, i));
+        if (!cells.some((v, i) => !cpClosedDays.has(i) && String(v || '').trim() !== '')) return;   // nothing this week
+        rows.push({ staffId: parseInt(id, 10), mon: cells[0], tue: cells[1], wed: cells[2], thu: cells[3], fri: cells[4] });
+    });
+    if (!rows.length) { showNotification('Nobody has shifts on this week, so there is nothing to save as the default.', 'error'); return; }
+    const skipped = people.length - rows.length;
+    if (!confirm('Save ' + weekLabel().replace('Week of ', 'the week of ') + ' as the DEFAULT schedule?\n\n'
+        + rows.length + ' people will have their default week replaced by what is on screen'
+        + (skipped ? ' (' + skipped + ' with no shifts this week keep their current default)' : '')
+        + '. The Default schedule button will use it from now on.')) return;
+    try {
+        const res = await apiFetch('/api/staff-schedule-default', {
+            method: 'POST', body: JSON.stringify({ sourceWeek: weekStart, rows: rows })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
+        rows.forEach(r => {
+            defaultSchedule[String(r.staffId)] = { Mon: String(r.mon).replace(/\s*@.*$/, ''), Tue: String(r.tue).replace(/\s*@.*$/, ''),
+                Wed: String(r.wed).replace(/\s*@.*$/, ''), Thu: String(r.thu).replace(/\s*@.*$/, ''), Fri: String(r.fri).replace(/\s*@.*$/, '') };
+        });
+        defaultState = 'ready';
+        showNotification('Saved ' + rows.length + ' people as the default schedule (from ' + weekLabel().replace('Week of ', '') + ').', 'success');
+    } catch (e) {
+        showNotification('Could not save the default schedule: ' + e.message, 'error');
+    }
 }
 
 // ── Week navigation ────────────────────────────────────────────────────────────────
@@ -1104,7 +1182,7 @@ async function goThisWeek() {
 
 async function init() {
     weekStart = mondayOf(new Date());
-    await Promise.all([loadStaff(), loadRooms()]);
+    await Promise.all([loadStaff(), loadRooms(), loadDefault()]);
     await loadWeek();
     render();
 }

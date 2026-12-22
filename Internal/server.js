@@ -1783,6 +1783,25 @@ GO
 `;
 }
 
+/* The DEFAULT schedule: each person's usual Mon..Fri, which the Staff Scheduler's
+   "Default schedule" button writes into whichever week is on screen. One row per person,
+   independent of any week (StaffSchedule holds the weeks). It is set from a real week with
+   the scheduler's "Update saved schedule" button, so the usual week is maintained from the
+   chart staff already build rather than from a pattern hard-coded in the page. Sue and
+   Tara's alternating Thursday/Friday is NOT stored here: the page overlays it by week. */
+function staffScheduleDefaultEnsureSQL() {
+    return `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='StaffScheduleDefault')
+    CREATE TABLE StaffScheduleDefault (
+        StaffId INT NOT NULL PRIMARY KEY,
+        Mon NVARCHAR(40), Tue NVARCHAR(40), Wed NVARCHAR(40), Thu NVARCHAR(40), Fri NVARCHAR(40),
+        SourceWeek NVARCHAR(10),
+        UpdatedAt DATETIME DEFAULT GETDATE(),
+        UpdatedBy NVARCHAR(100)
+    );
+GO
+`;
+}
+
 /* ── StaffDevelopmentPlan / StaffDevelopmentGoal schemas ──
    PICC PI9 requires a written, dated Professional Development Plan for every PI
    staff member, carrying the person's name, the plan date and timelines, an
@@ -11413,6 +11432,55 @@ ELSE
             // The save has already been answered; refresh the Personnel Activity months this
             // week touches. It cannot fail the schedule save (it logs and moves on).
             personnelSync.onWeekSaved(weekStart);
+        });
+        return;
+    }
+
+    /* GET /api/staff-schedule-default -> { rows: [{ StaffId, Mon..Fri, SourceWeek }] }
+       The saved default schedule. A failed read is an error, never an empty list: an empty
+       answer would make the Default schedule button quietly fall back to a stale pattern. */
+    if (req.method === 'GET' && url === '/api/staff-schedule-default') {
+        if (!checkAuth(req, res)) return;
+        const r = runSQLRows(
+            `SELECT StaffId,ISNULL(Mon,'') AS Mon,ISNULL(Tue,'') AS Tue,ISNULL(Wed,'') AS Wed,
+                    ISNULL(Thu,'') AS Thu,ISNULL(Fri,'') AS Fri,ISNULL(SourceWeek,'') AS SourceWeek,
+                    ISNULL(CONVERT(NVARCHAR(16),UpdatedAt,120),'') AS UpdatedAt
+             FROM StaffScheduleDefault`,
+            staffScheduleDefaultEnsureSQL());
+        if (!r.ok) return sendJSON(res, 500, { error: r.error });
+        return sendJSON(res, 200, { rows: r.rows });
+    }
+
+    /* POST /api/staff-schedule-default { sourceWeek, rows: [{ staffId, mon..fri }] }
+       Saves those people's usual week (the scheduler's "Update saved schedule"). Centre
+       admin. Only the people sent are changed. A coverage tag ("@Infants") is dropped:
+       who covered which room is a fact about one day, not part of a usual week. */
+    if (req.method === 'POST' && url === '/api/staff-schedule-default') {
+        if (!checkAuth(req, res)) return;
+        readBody(req, (err, d) => {
+            if (err || !d || !Array.isArray(d.rows)) return sendJSON(res, 400, { error: 'Invalid JSON' });
+            if (!d.rows.length) return sendJSON(res, 400, { error: 'No one to save.' });
+            if (d.rows.length > 200) return sendJSON(res, 400, { error: 'Too many rows.' });
+            const src = /^\d{4}-\d{2}-\d{2}$/.test(String(d.sourceWeek || '')) ? String(d.sourceWeek) : '';
+            const day = v => String(v == null ? '' : v).replace(/\s*@.*$/, '').trim().slice(0, 40);
+            const by = esc(String(actorLabel(req)).slice(0, 100));
+            let sql = staffScheduleDefaultEnsureSQL();
+            let n = 0;
+            for (const row of d.rows) {
+                const id = parseInt(row && row.staffId, 10);
+                if (!(id > 0)) return sendJSON(res, 400, { error: 'Every row needs a staffId.' });
+                const v = [day(row.mon), day(row.tue), day(row.wed), day(row.thu), day(row.fri)].map(esc);
+                sql += `IF EXISTS (SELECT 1 FROM StaffScheduleDefault WHERE StaffId=${id})
+    UPDATE StaffScheduleDefault SET Mon=${v[0]},Tue=${v[1]},Wed=${v[2]},Thu=${v[3]},Fri=${v[4]},SourceWeek=${esc(src)},UpdatedAt=GETDATE(),UpdatedBy=${by} WHERE StaffId=${id}
+ELSE
+    INSERT INTO StaffScheduleDefault (StaffId,Mon,Tue,Wed,Thu,Fri,SourceWeek,UpdatedBy) VALUES (${id},${v[0]},${v[1]},${v[2]},${v[3]},${v[4]},${esc(src)},${by});
+`;
+                n++;
+            }
+            const r = runSQL(sql);
+            if (!r.ok) return sendJSON(res, 500, { error: r.error });
+            if (r.sqlError) return sendJSON(res, 500, { error: 'The database refused this change: ' + r.sqlError });
+            return sendJSON(res, 200, { success: true, saved: n });
         });
         return;
     }
