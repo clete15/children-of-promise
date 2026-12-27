@@ -1240,10 +1240,15 @@ GO
    "hours":3}]. It lets the credential card map coursework to the Gateways content
    areas each course covers (via the course->area map in credential-framework.js),
    so an area can be shown as college-covered even though the PDR does not itself tag
-   courses by area. Written only by the PDR ingest. NVARCHAR(2000) holds a dozen-plus
-   courses comfortably. */
+   courses by area. Written only by the PDR ingest.
+   NVARCHAR(MAX): it was 2000, which held a dozen courses but not Keyona's 24 (a Bachelor's
+   and an Associate's), so applying her PDR failed with "String or binary data would be
+   truncated" (Msg 2628). An existing 2000-wide column is widened in place; nothing is lost. */
 IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='Staff' AND COLUMN_NAME='PdCourses')
-    ALTER TABLE Staff ADD PdCourses NVARCHAR(2000);
+    ALTER TABLE Staff ADD PdCourses NVARCHAR(MAX);
+ELSE IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='Staff' AND COLUMN_NAME='PdCourses'
+                AND CHARACTER_MAXIMUM_LENGTH <> -1)
+    ALTER TABLE Staff ALTER COLUMN PdCourses NVARCHAR(MAX);
 GO
 /* ── Per-staff sign-in ──
 
