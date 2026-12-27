@@ -43,7 +43,7 @@
 <script src="/staff/auth.js"></script>
 <!-- The same calculations as the ExceleRate Silver page. It only draws into a page that has its
      own host elements, so loading it here just makes its functions available. -->
-<script src="excelerate-silver.js?v=20261220"></script>
+<script src="excelerate-silver.js?v=20261221"></script>
 <script>
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const first = s => String(s.Name || '').split(' ')[0];
@@ -68,17 +68,19 @@ function build() {
     const eceShort = Math.max(0, b.eceNeeded - b.ece3.length);
     items.push(item(b.eceMet, '4B  ECE Credential, Level 3 or above',
         '<p>' + b.ece3.length + ' of ' + b.staff.length + ' teaching staff hold it. Need ' + b.eceNeeded + ' (30%).</p>'
-        + (b.eceMet ? '<p>Holding it: ' + esc(names(b.ece3)) + '.</p>'
-                    : '<p class="need">' + eceShort + ' more ' + (eceShort === 1 ? 'person needs' : 'people need') + ' ECE Level 3.</p>'
+        + '<p>Holding it: ' + esc(names(b.ece3)) + '.</p>'
+        + (b.eceMet ? '' : '<p class="need">' + eceShort + ' more ' + (eceShort === 1 ? 'person needs' : 'people need') + ' ECE Level 3.</p>'
                       + '<p>Not yet: ' + esc(names(b.staff.filter(s => !b.ece3.includes(s)))) + '.</p>')));
 
     // 4B  Infant/Toddler
     const itShort = Math.max(0, b.itNeeded - b.itOk.length);
+    const roomName = n => { const r = (typeof classrooms === 'undefined' ? [] : classrooms).find(c => parseInt(c.RoomNumber, 10) === n); return r ? r.Room : 'Room ' + n; };
     items.push(item(b.itMet, '4B  Infant Toddler Credential, Level 2 or above',
         '<p>' + b.itOk.length + ' of ' + b.itStaff.length + ' infant and toddler staff hold it. Need ' + b.itNeeded + ' (30%).</p>'
-        + (b.itMet ? '<p>Holding it: ' + esc(names(b.itOk)) + '.</p>'
-                   : '<p class="need">' + itShort + ' more ' + (itShort === 1 ? 'person needs' : 'people need') + ' an Infant Toddler Credential at Level 2.</p>'
-                     + '<p>Not yet: ' + esc(names(b.itStaff.filter(s => !b.itOk.includes(s)))) + '.</p>')));
+        + '<p>Holding it: ' + esc(names(b.itOk)) + '.</p>'
+        + (b.itMet ? '' : '<p class="need">' + itShort + ' more ' + (itShort === 1 ? 'person needs' : 'people need') + ' an Infant Toddler Credential at Level 2.</p>')
+        + (b.itStaff.length > b.itOk.length ? '<p>Not yet: ' + esc(names(b.itStaff.filter(s => !b.itOk.includes(s)))) + '.</p>' : '')
+        + '<p style="color:#64748b;">Rooms counted (children under 3): ' + esc(b.itRooms.map(roomName).join(', ')) + '.</p>'));
 
     // 4C
     const pdBody = '<p>Every teaching staff member needs ' + PD_HOURS_REQUIRED + ' professional development hours in ' + PD_YEAR + '.</p>'

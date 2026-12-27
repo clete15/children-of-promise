@@ -217,12 +217,15 @@ function eceLevelTwoAlert(staff) {
 }
 
 function infantToddlerCredentialAlert(staff) {
-    /* The infant/toddler rooms, by RoomNumber (1, 2, 4), never by name: matching the names
-       "Infant" / "Infants / Toddlers" / "Toddlers / 2 Year Olds" would have silently counted
-       nobody once the rooms were renamed with " - PI" / " - INCCRA". Same set as before. */
-    const IT_ROOMS = [1, 2, 4];
+    /* The infant/toddler rooms, by RoomNumber, never by name. Every room with children under
+       three in the current layout (Dec 2026): 1 Infants, 2 Infants/Toddlers PI, 3 Toddlers PI,
+       4 Toddlers/2s, 5 2 Year Olds PI, 7 2 & 3 Year Olds. The old list (1, 2, 4) predated the
+       room reorganisation and left out rooms 3 and 5. Same set as the ExceleRate Silver page. */
+    const IT_ROOMS = [1, 2, 3, 4, 5, 7];
     const serves = (p, room) => parseInt(p.RoomNumber, 10) === room || parseInt(p.SecondaryRoomNumber, 10) === room;
-    const itLv = p => { const m = (p.EceCredentials || '').match(/IT Level (\d)/i); return m ? +m[1] : 0; };
+    // Same reading as the ExceleRate Silver page: the credentials field AND the Gateways field.
+    const itLv = p => { const m = [p.EceCredentials, p.Gateways].filter(Boolean).join(', ')
+        .match(/(?:IT|ITC|Infant\s*\/?\s*Toddler)(?:\s*Credential)?\s*-?\s*Level\s*(\d)/i); return m ? +m[1] : 0; };
 
     const teaching = staff.filter(p => (p.StaffGroup || '') !== 'Ownership')
         .filter(p => /teacher|assistant/i.test(p.Role || ''));

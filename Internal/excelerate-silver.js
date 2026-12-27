@@ -282,9 +282,27 @@ function reqPill(met, text) {
        of nine people is three people, not 2.7.
    ──────────────────────────────────────────────────────────────────────────── */
 
-/* Infant/toddler rooms by RoomNumber (1, 2, 4), not by name, so renaming a room (e.g. to
-   "... - PI" / "... - INCCRA") cannot silently drop its staff from the IT credential count. */
-const IT_ROOMS = [1, 2, 4];
+/* Infant/toddler rooms: every room whose YOUNGEST age is under 36 months, read from the
+   room's Age Range on Classrooms & Staffing. This used to be a fixed list (1, 2, 4) from the
+   old room layout, and when the rooms were reorganised it silently left out Room 3 (Toddlers
+   PI) and Room 5 (2 Year Olds PI), so Lindsey and Molly were not counted at all. Reading the
+   age range means a room change can never drop a room again. A room serving twos and threes
+   (24 - 48 months) counts, because it has children under three.
+   The fallback is only for a page that could not load the rooms; it is the current layout. */
+const IT_ROOMS_FALLBACK = [1, 2, 3, 4, 5, 7];
+function youngestMonths(ageRange) {
+    const t = String(ageRange || '').toLowerCase();
+    const m = t.match(/(\d+(?:\.\d+)?)/);
+    if (!m) return null;
+    const n = parseFloat(m[1]);
+    return /month|mo\b/.test(t) ? n : n * 12;
+}
+function itRooms() {
+    const rooms = (typeof classrooms === 'undefined' ? [] : classrooms) || [];
+    const fromAges = rooms.filter(r => { const y = youngestMonths(r.AgeRange); return y !== null && y < 36; })
+        .map(r => parseInt(r.RoomNumber, 10)).filter(n => !isNaN(n));
+    return fromAges.length ? fromAges : IT_ROOMS_FALLBACK;
+}
 const PD_HOURS_REQUIRED = 20;
 const PD_YEAR = String(new Date().getFullYear());
 
@@ -343,10 +361,11 @@ function evaluate4A() {
 function evaluate4B() {
     const staff = countedStaff();
     const ece3 = staff.filter(s => credLevel(s, 'ece') >= 3);
+    const IT_ROOMS = itRooms();
     const itStaff = staff.filter(s => IT_ROOMS.some(r => servesRoom(s, r)));
     const itOk = itStaff.filter(s => credLevel(s, 'it') >= 2);
     return {
-        staff, ece3, itStaff, itOk,
+        staff, ece3, itStaff, itOk, itRooms: IT_ROOMS,
         eceNeeded: peopleNeeded(staff.length), itNeeded: peopleNeeded(itStaff.length),
         eceMet: staff.length > 0 && ece3.length >= peopleNeeded(staff.length),
         itMet: itStaff.length > 0 && itOk.length >= peopleNeeded(itStaff.length),
