@@ -83,10 +83,24 @@ function build() {
         + '<p style="color:#64748b;">Rooms counted (children under 3): ' + esc(b.itRooms.map(roomName).join(', ')) + '.</p>'));
 
     // 4C
+    // One line per person with their hours, most hours first; people with no hours recorded last.
+    const pdRows = c.staff.slice().sort((x, y) => {
+        const hx = pdHoursCurrent(x), hy = pdHoursCurrent(y);
+        if (hx === null && hy === null) return first(x).localeCompare(first(y));
+        if (hx === null) return 1;
+        if (hy === null) return -1;
+        return hy - hx || first(x).localeCompare(first(y));
+    }).map(s => {
+        const h = pdHoursCurrent(s);
+        const ok = h !== null && h >= PD_HOURS_REQUIRED;
+        const txt = h === null ? 'no ' + PD_YEAR + ' hours recorded' : h + ' h' + (ok ? '' : ' \u2014 needs ' + (Math.round((PD_HOURS_REQUIRED - h) * 10) / 10) + ' more');
+        return '<tr><td style="padding:3px 10px 3px 0;">' + (ok ? '\u2713 ' : '') + esc(s.Name || '') + '</td>'
+            + '<td style="padding:3px 0;' + (ok ? 'color:#166534;' : 'color:#92400e;font-weight:700;') + '">' + esc(txt) + '</td></tr>';
+    }).join('');
     const pdBody = '<p>Every teaching staff member needs ' + PD_HOURS_REQUIRED + ' professional development hours in ' + PD_YEAR + '.</p>'
         + '<p>' + c.met.length + ' of ' + c.staff.length + ' are there.</p>'
-        + (c.short.length ? '<p class="need">Short: ' + esc(c.short.map(s => first(s) + ' (' + pdHoursCurrent(s) + ' h)').join(', ')) + '.</p>' : '')
-        + (c.unknown.length ? '<p>No ' + PD_YEAR + ' hours recorded yet: ' + esc(names(c.unknown)) + '. Add them from each person\u2019s PDR.</p>' : '');
+        + '<table style="border-collapse:collapse;font-size:0.8rem;margin:4px 0 6px;">' + pdRows + '</table>'
+        + (c.unknown.length ? '<p>Add the missing hours from each person\u2019s PDR.</p>' : '');
     items.push(item(c.allMet, '4C  Professional development hours', pdBody));
 
     // How ERS Works
