@@ -44,6 +44,8 @@
 <!-- The same calculations as the ExceleRate Silver page. It only draws into a page that has its
      own host elements, so loading it here just makes its functions available. -->
 <script src="excelerate-silver.js?v=20261222"></script>
+<!-- The required-training list, shared with the Staff Portal's "Silver trainings" window. -->
+<script src="silver-trainings.js?v=20261222"></script>
 <script>
 const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const first = s => String(s.Name || '').split(' ')[0];
@@ -103,12 +105,27 @@ function build() {
         + (c.unknown.length ? '<p>Add the missing hours from each person\u2019s PDR.</p>' : '');
     items.push(item(c.allMet, '4C  Professional development hours', pdBody));
 
-    // How ERS Works
-    const ersMissing = staffRecords.filter(s => (isDirector(s) || isTeachingStaff(s)) && !trainingDone(s.Id, 'howERSWorks'));
-    const ersDone = e.directorMet && e.halfMet;
-    items.push(item(ersDone, '"How ERS Works" training',
-        '<p>Director: ' + (e.directorMet ? 'done' : '<span class="need">not done</span>') + '. Teaching staff: ' + e.teachingDone + ' of ' + e.teachingTotal + ' (need ' + e.teachingNeeded + ').</p>'
-        + (ersDone ? '' : '<p>Still to take it: ' + esc(names(ersMissing)) + '.</p>')));
+    /* Required trainings, one item per person, from the same list and the same PDR reading as
+       the Staff Portal's "Silver trainings" window (silver-trainings.js). Every teacher has the
+       teacher trainings; the site program administrator (Megan) has those plus her own. */
+    trainingPeople().forEach(s => {
+        const admin = isSilverSiteAdmin(s);
+        const list = SILVER_TRAININGS.filter(t => t.who === 'all' || admin);
+        const st = PDRS[s.Id] || { state: 'error', error: 'not read' };
+        const title = s.Name + ' \u2013 required trainings' + (admin ? ' (teacher + site administrator)' : '');
+        if (st.state === 'error') {
+            // A read failure is not "nothing done": say so rather than listing every training as missing.
+            items.push(item(false, title, '<p class="need">Could not read the PDR on file (' + esc(st.error || '') + '), so this is not counted. Reload to try again.</p>'));
+            return;
+        }
+        const pdr = st.state === 'ok' ? st.data : null;
+        const res = list.map(t => ({ t: t, st: silverStatus(t, s, pdr) }));
+        const done = res.filter(r => r.st.done), todo = res.filter(r => !r.st.done);
+        items.push(item(!todo.length, title,
+            '<p>' + done.length + ' of ' + list.length + ' done.</p>'
+            + (todo.length ? '<p class="need">Still to do: ' + esc(todo.map(r => r.t.std + ' ' + r.t.name).join('; ')) + '.</p>' : '')
+            + (st.state === 'none' ? '<p>No PDR filed yet, so only credential-met trainings count. Use <b>Update PDR</b> on ' + esc(first(s)) + '\u2019s Staff Portal page.</p>' : '')));
+    });
 
     // Self-assessments
     const rooms = (typeof classrooms === 'undefined' ? [] : classrooms).filter(r => r.Room);
@@ -133,11 +150,34 @@ function build() {
     return score + items.join('') + tail;
 }
 
+// Everyone whose trainings are tracked: the counted teaching staff, plus the site program administrator.
+function trainingPeople() {
+    const people = countedStaff().slice();
+    staffRecords.filter(isSilverSiteAdmin).forEach(s => { if (!people.includes(s)) people.push(s); });
+    return people.sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+}
+// Each person's newest filed PDR, read the same way the Staff Portal reads it.
+const PDRS = {};
+async function loadPdrs() {
+    await Promise.all(trainingPeople().map(async s => {
+        try {
+            const res = await apiFetch('/api/staff-pdr-trainings?staffId=' + encodeURIComponent(s.Id));
+            const d = await res.json();
+            if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
+            PDRS[s.Id] = d.found ? { state: 'ok', data: d } : { state: 'none' };
+        } catch (e) {
+            PDRS[s.Id] = { state: 'error', error: e.message || String(e) };
+        }
+    }));
+}
+
 (async function () {
     const msg = document.getElementById('msg'), out = document.getElementById('out');
     try {
         await loadTrainingData();
         if (!staffRecords.length) throw new Error('no staff records came back \u2014 this tab is probably not signed in');
+        msg.textContent = 'Reading each person\u2019s PDR\u2026';
+        await loadPdrs();
         out.innerHTML = build();
         out.style.display = '';
         msg.style.display = 'none';
