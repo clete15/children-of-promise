@@ -852,7 +852,7 @@
                     <span class="cf-pill cf-pill-missing">&#10007; missing</span>
                     Required, not yet on file &nbsp;&nbsp;
                     <span class="cf-pill" style="opacity:0.55;">n/a</span>
-                    Only required where applicable (Behavior / Transition plan)
+                    Only required where applicable (Behavior plan)
                 </p>
                 <div id="childFilesBody"></div>
             </div>
@@ -2231,8 +2231,9 @@ var CHILD_DOCS = [
     { key: 'hearing', label: 'Hearing' },
     { key: 'emergency', label: 'Emergency / Release' },
     { key: 'incomeproof', label: 'Proof of Income' },
-    { key: 'behaviorplan', label: 'Behavior Plan*' },
-    { key: 'transitionplan', label: 'Transition Plan*' }
+    { key: 'behaviorplan', label: 'Behavior Plan*' }
+    // No Transition Plan column here: the Transition Plan (PICC PI7.A) is the fillable form
+    // in Child Files, shown on the roster, not an upload in this grid.
 ];
 // Checkbox state: docChecklist[studentId][docKey] = true/false. Loaded from the server.
 var docChecklist = {};
@@ -2283,9 +2284,9 @@ async function renderChildFilesGrid(program) {
         + cols.map(function (d) { return '<th class="cf-doc">' + escapeHtml(d.label) + '</th>'; }).join('')
         + '</tr>';
 
-    // Behavior and transition plans are "only required where applicable", so their
-    // absence is not a compliance gap — they never show the red missing pill.
-    var OPTIONAL_DOCS = { behaviorplan: true, transitionplan: true };
+    // The behavior plan is "only required where applicable", so its absence is not a
+    // compliance gap — it never shows the red missing pill.
+    var OPTIONAL_DOCS = { behaviorplan: true };
 
     var rows = roster.map(function (s) {
         var cells = cols.map(function (doc) {
@@ -2328,7 +2329,7 @@ async function renderChildFilesGrid(program) {
     }).join('');
 
     body.innerHTML = '<table class="cf-grid"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table>'
-        + '<div style="font-size:0.7rem;color:#94a3b8;margin-top:10px;">* Behavior and transition plans are only required where applicable.</div>';
+        + '<div style="font-size:0.7rem;color:#94a3b8;margin-top:10px;">* The behavior plan is only required where applicable.</div>';
 }
 
 function getRoomName(roomNumber) {
