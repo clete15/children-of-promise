@@ -2268,7 +2268,11 @@ function credentialsSection(s) {
             + '<input type="file" id="pdrFile" accept=".pdf" style="display:none;">'
             + '<label for="pdrFile" id="pdrFileLabel" class="sp-filepick">'
             + 'Click Here to upload your current PDR (Professional Development Record)</label>'
-            + '<button type="button" id="pdrUpload" class="sp-save">Preview PDR</button>'
+            + '</div>'
+            // The button sits under the file box: choose the PDR, then preview it. The PDR is
+            // filed as soon as it is read; the record changes only when the preview is applied.
+            + '<div class="sp-attn-row" style="margin-top:8px;">'
+            + '<button type="button" id="pdrUpload" class="sp-save">Preview and save your uploaded PDR</button>'
             + '<span id="pdrMsg" class="sp-savemsg"></span>'
             + '</div>'
             + '<div id="pdrResult"></div>'
@@ -3438,7 +3442,7 @@ async function runPdrPreview() {
         if (msg) { msg.className = 'sp-savemsg bad'; msg.textContent = 'Could not read it: ' + (e.message || e); }
         if (out) out.innerHTML = '';
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Preview PDR'; }
+        if (btn) { btn.disabled = false; btn.textContent = 'Preview and save your uploaded PDR'; }
     }
 }
 
