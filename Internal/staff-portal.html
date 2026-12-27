@@ -410,25 +410,38 @@
     .sp-pdrsteps { list-style: none; margin: 14px 0 0; padding: 0; text-align: left; }
     .sp-pdrsteps-i { position: relative; display: flex; gap: 14px; padding: 0 0 18px; }
     .sp-pdrsteps-i:last-child { padding-bottom: 0; }
-    .sp-pdrsteps-i:not(:last-child)::before { content: ''; position: absolute; left: 14px; top: 32px; bottom: 4px;
+    .sp-pdrsteps-i:not(:last-child)::before { content: ''; position: absolute; left: 14px; top: 38px; bottom: 4px;
         width: 2px; background: var(--sp-border); border-radius: 2px; }
     .sp-pdrsteps-n { flex: 0 0 30px; height: 30px; border-radius: 50%; display: flex; align-items: center;
         justify-content: center; background: var(--sp-accent); color: #fff; font-weight: 800; font-size: 0.85rem;
         box-shadow: 0 0 0 4px var(--sp-accent-soft); }
-    .sp-pdrsteps-c { flex: 1; min-width: 0; padding-top: 3px; }
-    .sp-pdrsteps-how > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 8px;
-        font-weight: 700; font-size: 0.92rem; color: var(--sp-accent); padding: 2px 0; }
+    .sp-pdrsteps-c { flex: 1; min-width: 0; }
+    /* All three steps are the same box: the file box's look (dashed border, accent text) is
+       shared by the step 1 toggle, the step 2 file box and the step 3 button. */
+    .sp-pdrsteps-how > summary,
+    .sp-pdrsteps .sp-filepick,
+    .sp-pdrsteps .sp-save {
+        display: flex; align-items: center; width: 100%; box-sizing: border-box; min-height: 40px;
+        padding: 10px 14px; border-radius: 7px; cursor: pointer; text-align: left;
+        border: 1.5px dashed var(--sp-border); background: var(--sp-surface-2);
+        color: var(--sp-accent); font: inherit; font-size: 0.88rem; font-weight: 600; list-style: none;
+    }
+    .sp-pdrsteps-how > summary:hover,
+    .sp-pdrsteps .sp-filepick:hover,
+    .sp-pdrsteps .sp-save:hover:not([disabled]) { border-color: var(--sp-accent); background: var(--sp-accent-soft); }
+    .sp-pdrsteps .sp-save[disabled] { opacity: 0.6; cursor: default; }
+    .sp-pdrsteps .sp-filepick.has-file { color: var(--sp-text); border-style: solid; }
+    .sp-pdrsteps-how[open] > summary { border-style: solid; border-color: var(--sp-accent); }
     .sp-pdrsteps-how > summary::-webkit-details-marker { display: none; }
-    .sp-pdrsteps-how > summary::after { content: '\25BE'; font-size: 0.8rem; transition: transform 0.15s; }
+    .sp-pdrsteps-how > summary::after { content: '\25BE'; margin-left: auto; padding-left: 10px; font-size: 0.85rem;
+        transition: transform 0.15s; }
     .sp-pdrsteps-how:not([open]) > summary::after { transform: rotate(-90deg); }
-    .sp-pdrsteps-how > summary:hover { text-decoration: underline; }
+    .sp-pdrsteps-n { margin-top: 5px; }
     .sp-pdrsteps-body { margin-top: 8px; padding: 10px 14px; border-left: 3px solid var(--sp-accent-soft);
         font-size: 0.84rem; color: var(--sp-text-2); }
     .sp-pdrsteps-body p { margin: 0 0 6px; }
     .sp-pdrsteps-body ol { margin: 0 0 10px; padding-left: 20px; }
     .sp-pdrsteps-body li { margin: 3px 0; }
-    .sp-pdrsteps .sp-filepick { display: flex; width: 100%; box-sizing: border-box; }
-    .sp-pdrsteps .sp-save { padding: 9px 16px; }
     .sp-pdrsteps-note { margin-top: 6px; font-size: 0.78rem; color: var(--sp-muted); }
 
     /* ── Admin: Staff Attainments refresh ── */
@@ -2301,7 +2314,7 @@ function credentialsSection(s) {
             + '<span class="sp-pdrsteps-n">1</span>'
             + '<div class="sp-pdrsteps-c">'
             + '<details class="sp-pdrsteps-how">'
-            + '<summary>Download your training record (PDR) from Gateways</summary>'
+            + '<summary>Click here to download your training record from Gateways</summary>'
             + '<div class="sp-pdrsteps-body">'
             + '<p>The Professional Development Record lists every approved course with its '
             + 'Illinois Core Knowledge Areas, dates and credit hours.</p>'
