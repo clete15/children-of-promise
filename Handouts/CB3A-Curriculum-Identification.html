@@ -17,19 +17,7 @@
     has an "Open handout" button pointing here, and the upload tags the file to the line, so
     it turns blue and goes into the CB3 folder of the SharePoint export.
 
-    THREE BLANKS ARE DELIBERATE and must be completed before filing — edition, the
-    subscription evidence, and the signature. They are facts I could not verify from
-    the repository, and a compliance document should not carry a guess.
-
-    Those blanks are now typed in on screen rather than written on the printout: the
-    edition is an input, the attachments are real checkboxes, and the signature block takes
-    a name and a date. Entries save to the browser as you type (localStorage key
-    cofpCB3ACurriculumSheet) so a reload does not cost you the sheet — but that is a
-    scratchpad, not the record. The evidence of record is still the signed PDF on the CB3
-    card, and "Still blank: …" at the top refuses to let the sheet look finished when it
-    is not. The printed copy shows the entries as plain text on a rule, with the buttons,
-    the counter and the on-screen notes dropped.
--->
+    Nothing on this page is filled in: the description is the whole statement (Dec 2026,`n    the edition, attachment checklist, signature block and footer were removed on request).`n-->
 <style>
     :root { --ink:#1f2430; --muted:#5b6170; --line:#c9cedb; --accent:#1f3d7a; --accent-soft:#eef2fa; }
     * { box-sizing: border-box; }
@@ -110,12 +98,9 @@
 
 <div class="noprint">
     <button onclick="window.print()">&#128424; Print / Save as PDF</button>
-    <button type="button" class="ghost" onclick="clearSheet()">Clear what I typed</button>
-    <div class="hint">Fill in the blanks below, then print to PDF and Upload it on the CB3
+    <div class="hint">Print to PDF and Upload it on the CB3
         &ldquo;Curriculum Identification&rdquo; line. File as
         <b>CB3.A - Curriculum and Assessment Identification.pdf</b>.</div>
-    <div class="todo" id="todo"></div>
-    <div class="saved" id="saved"></div>
 </div>
 
 <div class="sheet">
@@ -138,12 +123,7 @@
     <h2>What we use</h2>
     <table>
         <tr><th>Curriculum</th>
-            <td>The Creative Curriculum for Infants, Toddlers &amp; Twos<br>
-                <label for="edition" style="color:var(--muted);font-size:0.86rem;">Edition in use:</label>
-                <input type="text" class="fill-in" id="edition" data-blank="Edition in use"
-                       placeholder="e.g. 3rd edition, 2021 &mdash; copy it from the subscription">
-                <span class="fill-note">Confirm from the subscription: the publisher has since split this into
-                separate Infants and Toddlers curricula, so name the edition you actually hold.</span></td></tr>
+            <td>The Creative Curriculum for Infants, Toddlers &amp; Twos</td></tr>
         <tr><th>Assessment</th>
             <td>Teaching Strategies GOLD &mdash; ongoing observation and documentation, with checkpoint ratings each
                 reporting period and progress reports shared with families</td></tr>
@@ -165,126 +145,8 @@
         which is the curriculum-to-assessment link CB3 asks for.</p>
     <p style="font-size:0.88rem;color:var(--muted);">The lesson plans themselves are filed under
         <b>CB3.B Lesson Plans</b>.</p>
-
-    <h2>Attached to this statement</h2>
-    <ul class="attach">
-        <li><input type="checkbox" id="atch1"><label for="atch1">Teaching Strategies subscription or invoice showing the <b>curriculum</b> is included</label>
-            <span class="why">GOLD-only subscriptions exist, so this is what shows we hold the curriculum and not just the assessment.</span></li>
-        <li><input type="checkbox" id="atch2"><label for="atch2">Publisher research and standards-alignment documentation for The Creative Curriculum</label>
-            <span class="why">Supports &ldquo;research-based&rdquo; as a documented claim rather than an assertion.</span></li>
-        <li><input type="checkbox" id="atch3"><label for="atch3">One representative printed weekly plan from the <em>Teach</em> area</label>
-            <span class="why">Shows the objectives on the child activities; the full set lives in CB3.B.</span></li>
-    </ul>
-
-    <h2>Certification</h2>
-    <p style="font-size:0.9rem;">The above is an accurate statement of the curriculum and assessment in use in the
-        Prevention Initiative classrooms named.</p>
-    <div class="sign">
-        <div><input type="text" id="signName" data-blank="Signature"
-                    placeholder="Type the name, then sign the printed copy">
-            <div class="lbl">Signature &mdash; Director / Authorized Representative</div></div>
-        <div><input type="date" id="signDate" data-blank="Date">
-            <div class="lbl">Date</div></div>
-    </div>
-    <p class="screen-only" style="font-size:0.8rem;color:var(--muted);margin-top:8px;">
-        Typing the name here puts it on the printed sheet; the monitor still wants an actual
-        signature, so sign the printout before scanning it back.</p>
-
-    <footer>
-        Prepared for the Prevention Initiative Compliance Checklist, item CB3.A. CB3 requires a research-based
-        child-centered curriculum <b>and</b> assessment aligned with the Illinois Early Learning Guidelines; this page
-        answers part A, and the classroom lesson plans answer part B. Our Pre-School PFA room is scored separately
-        under Item 10, which uses the IELDS. Keep this page, the two handbooks and classroom practice saying the same
-        thing &mdash; a monitor may hold the program to its own written procedure.
-    </footer>
 </div>
 
-<script>
-/* What was typed stays typed.
-
-   The sheet is completed on screen and then printed, so losing the entries to an
-   accidental reload would mean filling it in twice. Everything is written to this
-   browser as you type.
-
-   This browser, not the server: the evidence of record is the signed PDF uploaded on
-   the CB3 card, and there is no handout-save endpoint to post to. So treat what is
-   stored here as a convenience while you work, not as the filed document. Open the
-   sheet in a different browser and you will get empty blanks. */
-(function () {
-    var KEY = 'cofpCB3ACurriculumSheet';
-    var fields = Array.prototype.slice.call(
-        document.querySelectorAll('.fill-in, .sign input, .attach input[type="checkbox"]'));
-
-    function val(el) { return el.type === 'checkbox' ? el.checked : el.value; }
-    function setVal(el, v) {
-        if (el.type === 'checkbox') el.checked = !!v;
-        else el.value = (v == null ? '' : String(v));
-    }
-
-    function save() {
-        var data = {};
-        fields.forEach(function (el) { data[el.id] = val(el); });
-        try { localStorage.setItem(KEY, JSON.stringify(data)); flagSaved(); } catch (e) {}
-    }
-
-    var savedTimer = null;
-    function flagSaved() {
-        var el = document.getElementById('saved');
-        if (!el) return;
-        el.textContent = '\u2713 saved in this browser';
-        clearTimeout(savedTimer);
-        savedTimer = setTimeout(function () { el.textContent = ''; }, 1800);
-    }
-
-    /* The three deliberate blanks, counted while they are still empty. The checkboxes
-       are not counted: they record what was attached, which can legitimately be none
-       of them yet while the sheet itself is finished. */
-    function updateTodo() {
-        var missing = fields.filter(function (el) {
-            return el.dataset.blank && !String(el.value || '').trim();
-        }).map(function (el) { return el.dataset.blank; });
-
-        fields.forEach(function (el) {
-            if (el.classList.contains('fill-in')) {
-                el.classList.toggle('done', !!String(el.value || '').trim());
-            }
-        });
-
-        var el = document.getElementById('todo');
-        if (!el) return;
-        el.textContent = missing.length
-            ? 'Still blank: ' + missing.join(', ') + ' \u2014 complete before filing.'
-            : '';
-    }
-
-    function load() {
-        var data = null;
-        try { data = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
-        if (data) {
-            fields.forEach(function (el) {
-                if (Object.prototype.hasOwnProperty.call(data, el.id)) setVal(el, data[el.id]);
-            });
-        }
-        updateTodo();
-    }
-
-    fields.forEach(function (el) {
-        el.addEventListener('input', function () { updateTodo(); save(); });
-        el.addEventListener('change', function () { updateTodo(); save(); });
-    });
-
-    window.clearSheet = function () {
-        if (!confirm('Clear everything typed into this sheet?\n\n'
-                   + 'Only what is on screen is cleared. Any PDF already printed or '
-                   + 'uploaded to the CB3 card is untouched.')) return;
-        fields.forEach(function (el) { setVal(el, el.type === 'checkbox' ? false : ''); });
-        try { localStorage.removeItem(KEY); } catch (e) {}
-        updateTodo();
-    };
-
-    load();
-})();
-</script>
 
 </body>
 </html>
