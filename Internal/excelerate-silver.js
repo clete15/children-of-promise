@@ -331,13 +331,18 @@ function isPartTimeIn(s, room) {
 }
 function credLevel(s, kind) {
     const src = [s.EceCredentials, s.Gateways].filter(Boolean).join(', ');
-    const re = kind === 'ece' ? /ECE(?:\s*Credential)?\s*-?\s*Level\s*(\d)/i
-        : kind === 'it' ? /(?:IT|ITC|Infant\s*\/?\s*Toddler)(?:\s*Credential)?\s*-?\s*Level\s*(\d)/i
-        : /Director(?:\s*Credential)?\s*-?\s*Level\s*(III|II|I|\d)/i;
-    const m = src.match(re);
-    if (!m) return 0;
-    if (kind === 'dir') return /^\d$/.test(m[1]) ? +m[1] : { I: 1, II: 2, III: 3 }[m[1].toUpperCase()] || 0;
-    return +m[1];
+    const re = kind === 'ece' ? /\bECE(?:\s*Credential)?\s*-?\s*Level\s*(\d)/gi
+        : kind === 'it' ? /\b(?:ITC|IT|Infant\s*\/?\s*Toddler)(?:\s*Credential)?\s*-?\s*Level\s*(\d)/gi
+        : /\bDirector(?:\s*Credential)?\s*-?\s*Level\s*(III|II|I|\d)\b/gi;
+    /* The HIGHEST level written in either field, not the first one found. Reading the first
+       match meant an older "ECE Level 1" still in Credentials held beat the "ECE Credential -
+       Level 2" the Gateways report had just written, so a new level did not count. */
+    let best = 0, m;
+    while ((m = re.exec(src)) !== null) {
+        const v = kind === 'dir' && !/^\d$/.test(m[1]) ? ({ I: 1, II: 2, III: 3 }[m[1].toUpperCase()] || 0) : +m[1];
+        if (v > best) best = v;
+    }
+    return best;
 }
 // Everyone the ExceleRate percentages are calculated over.
 function countedStaff() {

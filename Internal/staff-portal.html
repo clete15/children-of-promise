@@ -1029,13 +1029,17 @@ const myFetch = (url, opts) => (window.CofpAuth && CofpAuth.personalFetch)
    use, so this page and the ExceleRate maths cannot disagree. */
 function credLevel(s, kind) {
     const src = [s.EceCredentials, s.Gateways].filter(Boolean).join(', ');
-    const re = kind === 'ece' ? /ECE(?:\s*Credential)?\s*-?\s*Level\s*(\d)/i
-        : kind === 'it' ? /(?:IT|ITC|Infant\s*\/?\s*Toddler)(?:\s*Credential)?\s*-?\s*Level\s*(\d)/i
-        : /Director(?:\s*Credential)?\s*-?\s*Level\s*(III|II|I|\d)/i;
-    const m = src.match(re);
-    if (!m) return 0;
-    if (kind === 'dir') return /^\d$/.test(m[1]) ? +m[1] : ({ I: 1, II: 2, III: 3 }[m[1].toUpperCase()] || 0);
-    return +m[1];
+    // The HIGHEST level in either field (same rule as the ExceleRate Silver page), so an
+    // older level left in one field can never hide a newer one in the other.
+    const re = kind === 'ece' ? /\bECE(?:\s*Credential)?\s*-?\s*Level\s*(\d)/gi
+        : kind === 'it' ? /\b(?:ITC|IT|Infant\s*\/?\s*Toddler)(?:\s*Credential)?\s*-?\s*Level\s*(\d)/gi
+        : /\bDirector(?:\s*Credential)?\s*-?\s*Level\s*(III|II|I|\d)\b/gi;
+    let best = 0, m;
+    while ((m = re.exec(src)) !== null) {
+        const v = kind === 'dir' && !/^\d$/.test(m[1]) ? ({ I: 1, II: 2, III: 3 }[m[1].toUpperCase()] || 0) : +m[1];
+        if (v > best) best = v;
+    }
+    return best;
 }
 
 // What the record says is still in progress, quoted back rather than paraphrased.

@@ -5629,8 +5629,13 @@ function evidenceListHtml(item, program) {
                 ? '<ul class="picc-ev-files">' + mine.map(function (f, i) {
                     // "+" on the last file only, so a line with six months of sign-in
                     // sheets offers one way to add the seventh, not six.
+                    // A filed Gateways report can be read into the staff records from here.
+                    var readBtn = (isStaffEducationReport(item.num, f.name) && /\.pdf$/i.test(f.name))
+                        ? '<button type="button" class="picc-doc-upd" title="Read this report and update everyone\u2019s credentials (you review the changes first)" '
+                          + 'onclick="readFiledReport(\'' + escapeHtml(f.rel).replace(/'/g, "\\'") + '\',\'' + escapeHtml(f.name).replace(/'/g, "\\'") + '\')">Update credentials</button>'
+                        : '';
                     return docFileRowHtml(item.num, f, dupOf, null,
-                                          i === mine.length - 1 ? addMore : '');
+                                          readBtn + (i === mine.length - 1 ? addMore : ''));
                 }).join('') + '</ul>'
                 : '')
             + '</li>';
@@ -5789,7 +5794,7 @@ function uploadEvidenceType(num, code, program, input) {
            report, which is also what updates each person's credentials (ExceleRate Silver
            Standard 4 reads them). So offer to read it now. It only PREVIEWS: nothing on a staff
            record changes until the changes are approved in the window. */
-        if (num === 'CB2' && code === evidenceTypeCode('Staff Education Reports') && /\.pdf$/i.test(file.name)) {
+        if (isStaffEducationReport(num, '[' + code + ']') && /\.pdf$/i.test(file.name)) {
             attnReviewFromEvidence(file, say);
         }
         // Re-read the library so the type flips to blue straight away.
@@ -5804,6 +5809,11 @@ function uploadEvidenceType(num, code, program, input) {
    parser and one set of rules. Preview first; a person's record is only written when the
    changes are approved here. Former staff and anyone left out of ExceleRate never appear. */
 var ATTN_REVIEW = [];
+// True for a file on PI CB2's Staff Education Reports line (its name carries that line's [code] tag).
+function isStaffEducationReport(num, relOrTag) {
+    return num === 'CB2'
+        && String(relOrTag || '').toLowerCase().indexOf(evidenceTypeTag(evidenceTypeCode('Staff Education Reports'))) !== -1;
+}
 function attnReviewFromEvidence(file, say) {
     var dlg = document.getElementById('attnReviewDlg');
     var body = document.getElementById('attnReviewBody');
@@ -5823,6 +5833,19 @@ function attnReviewFromEvidence(file, say) {
         body.innerHTML = '<div style="padding:14px;color:#b91c1c;font-weight:700;">The file was filed as evidence, but the credentials could not be read from it: '
             + escapeHtml(e.message || String(e)) + '</div>';
     });
+}
+// Read the Gateways report that is ALREADY filed on CB2, so it can be applied without uploading it again.
+function readFiledReport(rel, name) {
+    apiFetch('/api/doc-file?path=' + encodeURIComponent(rel))
+        .then(function (res) {
+            if (!res.ok) throw new Error(res.status === 401 ? 'not signed in' : ('HTTP ' + res.status));
+            return res.blob();
+        })
+        .then(function (blob) {
+            var f = new File([blob], name || 'report.pdf', { type: 'application/pdf' });
+            attnReviewFromEvidence(f, function () {});
+        })
+        .catch(function (e) { alert('Could not open the filed report: ' + (e.message || e)); });
 }
 function attnReviewLine(label, before, after) {
     if (String(before || '') === String(after || '')) return '';
@@ -6371,6 +6394,12 @@ function replaceCardDoc(num, rel, name, input) {
         if (res.j.partial) sayDocs(num, '\u26a0 ' + res.j.warning, '#92400e');
         else sayDocs(num, '\u2713 Updated \u2014 now "' + res.j.name + '". The old copy is in _Archive.', '#166534');
         reloadDocsAfterArchive();
+        /* Updating the Staff Education Reports file is the same event as uploading it fresh:
+           a new Gateways report, so offer the credential update. This was missing, so a
+           report put in with Update was filed but never read into anyone's record. */
+        if (isStaffEducationReport(num, rel) && /\.pdf$/i.test(file.name)) {
+            attnReviewFromEvidence(file, function (t, c) { sayDocs(num, t, c); });
+        }
     }).catch(function () {
         input.value = '';
         sayDocs(num, 'Could not update \u2014 no connection to the server', '#b91c1c');

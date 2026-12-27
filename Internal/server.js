@@ -3614,7 +3614,9 @@ function parseAttainments(text) {
             const t = lines[j].trim();
             if (!t) continue;
             if (/Registry\s+Member|Expiration|Report as of|Gateways to Opportunity|Staff Education/i.test(t)) continue;
-            name = t;
+            // The layout puts the Gateways logo text on the name's line ("Molly Ellis    GATEWAYS"),
+            // so keep only the first column.
+            name = t.split(/\s{2,}/)[0].trim();
             break;
         }
         blocks.push({ name: name, registryId: m[1].toUpperCase(), start: i });
