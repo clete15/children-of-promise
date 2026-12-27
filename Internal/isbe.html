@@ -4501,6 +4501,9 @@ const PICC_ITEMS = [
         evidenceTypes: ['DCFS License', 'Staff Education Reports'],
         // Staff education reports are printed from the Gateways Registry.
         forms: [{ label: 'Gateways Registry', href: 'https://registry.ilgateways.com' }],
+        generated: [{ label: 'ExceleRate Silver \u2013 What is left (Standard 4, training, self-assessments)',
+                      href: '/staff/silver-remaining.html',
+                      tip: 'Printable checklist, worked out live from the staff records and your latest credentials' }],
         evidence: 'DCFS license, staff education reports.'
     },
     {
@@ -5645,8 +5648,24 @@ function evidenceListHtml(item, program) {
     var sub = (docIndexState === 'loading' || docIndexState === 'idle')
         ? ' <span class="picc-ev-checking">— checking the library\u2026</span>'
         : ' <span style="color:#94a3b8;">— click a file to open it; each line turns blue once it has one</span>';
+    /* Documents the app writes from its own records (item.generated), listed like filed
+       documents but with an Open button instead of Update / Rename / remove, and NOT counted
+       in "x of n on file": there is nothing to upload, it is always current. Same-origin
+       pages under /staff/, so no noopener (the new tab keeps the sign-in). */
+    var gen = (item.generated || []).filter(function (g) { return /^\/staff\//.test(String(g.href || '')); });
+    var genHtml = gen.length
+        ? '<div class="picc-evidence-hint" style="margin-top:10px;"><strong>Built from your records</strong>'
+          + ' <span style="color:#94a3b8;">\u2014 always current, nothing to upload</span>'
+          + '<ul class="picc-ev-files" style="margin-top:6px;">' + gen.map(function (g) {
+              return '<li style="display:flex;align-items:center;">'
+                  + '<a style="flex:1;min-width:0;" href="' + escapeHtml(g.href) + '" target="_blank" title="' + escapeHtml(g.tip || '') + '">'
+                  + '<span>' + escapeHtml(g.label) + '</span></a>'
+                  + '<a class="picc-doc-upd" style="text-decoration:none;" href="' + escapeHtml(g.href) + '" target="_blank" '
+                  + 'title="' + escapeHtml(g.tip || 'Open') + '">Open</a></li>';
+          }).join('') + '</ul></div>'
+        : '';
     return '<div class="picc-evidence-hint"><strong>Evidence</strong>' + sub + dupBtn + note + msgArea
-        + '<ul class="picc-ev-list">' + rows + '</ul></div>';
+        + '<ul class="picc-ev-list">' + rows + '</ul></div>' + genHtml;
 }
 
 /* Status pill for an item that has its OWN evidence lines (an explicit evidenceTypes
