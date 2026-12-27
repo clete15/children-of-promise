@@ -11254,20 +11254,59 @@ ELSE
             WHERE StaffId=${staffId} AND ISNULL(Status,'Confirmed') IN ('Confirmed','Pending') AND RelPath LIKE 'Staff/Staff PDRs/%'`,
             staffFileLinksEnsureSQL() + 'GO\n');
         if (!links.ok) return sendJSON(res, 500, { error: 'Could not read the PDR list: ' + links.error });
-        const mine = links.rows.slice().sort((a, b) => String(b.UploadedDate).localeCompare(String(a.UploadedDate)));
-        if (!mine.length) return sendJSON(res, 200, { found: false, reason: 'No PDR is filed for this person yet.' });
+        const who = runSQLRows(`SELECT ISNULL(Name,'') AS Name, ISNULL(RegistryId,'') AS RegistryId FROM Staff WHERE Id=${staffId}`);
+        if (!who.ok) return sendJSON(res, 500, { error: 'Could not read the staff record: ' + who.error });
+        const person = who.rows[0] || { Name: '', RegistryId: '' };
 
         const root = findDocRoot();
         if (!root) return sendJSON(res, 500, { error: 'The document library is not reachable from the server.' });
-        const pdf = path.join(root, ...String(mine[0].RelPath).split('/'));
-        if (!fs.existsSync(pdf)) return sendJSON(res, 500, { error: 'The filed PDR is missing from the library: ' + mine[0].RelPath });
-        const ex = pdfToText(pdf);
-        if (!ex.ok) return sendJSON(res, 500, { error: 'Could not read the PDR: ' + ex.error });
-        const pdr = parsePdr(ex.text);
+
+        /* Candidates: every PDR linked to the person, PLUS any PDF in Staff/Staff PDRs whose
+           file name carries their name or Registry number but was never linked (a file put in
+           the folder directly, or through the library rather than "Update PDR"). Before this,
+           an unlinked PDR sitting in the folder read as "no PDR filed".
+           The newest by file date is read first, and it only counts if the PDR's own Registry
+           number is this person's; otherwise the next one is tried. */
+        const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const nameParts = String(person.Name || '').trim().split(/\s+/).filter(Boolean);
+        const first = norm(nameParts[0]), last = norm(nameParts[nameParts.length - 1]);
+        const reg = String(person.RegistryId || '').trim().toUpperCase();
+        const cands = new Map();
+        links.rows.forEach(l => cands.set(String(l.RelPath), { rel: String(l.RelPath), status: String(l.Status) }));
+        try {
+            const dir = path.join(root, STAFF_DOC_ROOT_FOLDER, 'Staff PDRs');
+            if (fs.existsSync(dir)) {
+                fs.readdirSync(dir, { withFileTypes: true }).forEach(e => {
+                    if (!e.isFile() || !/\.pdf$/i.test(e.name)) return;
+                    const n = norm(e.name);
+                    const byName = first && last && first !== last && n.includes(first) && n.includes(last);
+                    const byReg = reg && n.includes(reg.toLowerCase());
+                    const rel = STAFF_DOC_ROOT_FOLDER + '/Staff PDRs/' + e.name;
+                    if ((byName || byReg) && !cands.has(rel)) cands.set(rel, { rel: rel, status: 'Unlinked' });
+                });
+            }
+        } catch (e) { /* folder unreadable: the linked PDRs alone are still tried */ }
+        const ordered = Array.from(cands.values()).map(c => {
+            const full = path.join(root, ...c.rel.split('/'));
+            let mtime = 0;
+            try { mtime = fs.statSync(full).mtimeMs; } catch (e) { mtime = -1; }
+            return Object.assign(c, { full: full, mtime: mtime });
+        }).filter(c => c.mtime >= 0).sort((a, b) => b.mtime - a.mtime);
+        if (!ordered.length) return sendJSON(res, 200, { found: false, reason: 'No PDR is filed for this person yet.' });
+
+        let chosen = null, ex = null, pdr = null, lastErr = '';
+        for (const c of ordered.slice(0, 8)) {
+            const t = pdfToText(c.full);
+            if (!t.ok) { lastErr = t.error; continue; }
+            const p = parsePdr(t.text);
+            if (reg && p.registryId && p.registryId.toUpperCase() !== reg) continue;   // someone else's PDR
+            chosen = c; ex = t; pdr = p; break;
+        }
+        if (!chosen) return sendJSON(res, 500, { error: 'Could not read a PDR for this person' + (lastErr ? ': ' + lastErr : '.') });
         const printed = (String(ex.text).match(/Printed\s+(\d{1,2}\/\d{1,2}\/\d{4})/i) || [])[1] || '';
         return sendJSON(res, 200, {
-            found: true, file: path.basename(mine[0].RelPath), printed: printed,
-            uploaded: String(mine[0].UploadedDate || ''), confirmed: String(mine[0].Status) !== 'Pending',
+            found: true, file: path.basename(chosen.rel), printed: printed,
+            confirmed: chosen.status === 'Confirmed', linked: chosen.status !== 'Unlinked',
             // This calendar year's verified training hours (Sections 3-5), for ExceleRate 4C.
             pdHoursThisYear: pdr.pdHoursThisYear, pdYear: new Date().getFullYear(),
             trainings: pdr.trainings.map(t => ({ date: t.date, title: t.title, hours: t.hours }))

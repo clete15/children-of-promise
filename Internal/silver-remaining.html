@@ -129,7 +129,8 @@ function build() {
         items.push(item(!todo.length, title,
             '<p>' + done.length + ' of ' + list.length + ' done.'
             + (pdr ? ' <span style="color:#94a3b8;">Read from ' + esc(pdr.file) + (pdr.printed ? ', printed ' + esc(pdr.printed) : '')
-                + (pdr.confirmed === false ? ' (handed in, not yet confirmed by the office)' : '') + '.</span>' : '') + '</p>'
+                + (pdr.linked === false ? ' (found in the Staff PDRs folder)'
+                   : pdr.confirmed === false ? ' (handed in, not yet confirmed by the office)' : '') + '.</span>' : '') + '</p>'
             + (todo.length ? '<p class="need">Still to do: ' + esc(todo.map(r => r.t.std + ' ' + r.t.name).join('; ')) + '.</p>' : '')
             + (st.state === 'none' ? '<p>No PDR filed yet, so only credential-met trainings count. Use <b>Update PDR</b> on ' + esc(first(s)) + '\u2019s Staff Portal page.</p>' : '')));
     });
