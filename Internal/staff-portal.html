@@ -405,13 +405,31 @@
     }
     .sp-filepick:hover { border-color: var(--sp-accent); background: var(--sp-accent-soft); }
     .sp-filepick.has-file { color: var(--sp-text); font-weight: 600; border-style: solid; }
-    /* Update from PDR: two numbered steps, each in its own panel so the layout reads top to bottom. */
-    .sp-pdrstep { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--sp-border); border-radius: 8px;
-        background: var(--sp-surface); text-align: left; }
-    .sp-pdrstep-h { font-size: 0.86rem; font-weight: 700; color: var(--sp-text); margin-bottom: 8px; }
-    .sp-pdrstep-n { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 10px;
-        background: var(--sp-accent); color: #fff; font-size: 0.72rem; font-weight: 800; }
-    .sp-pdrstep .sp-filepick { display: flex; width: 100%; box-sizing: border-box; }
+    /* Update from PDR: one numbered list (1 download, 2 upload, 3 preview and save), with a
+       thin line joining the step numbers. */
+    .sp-pdrsteps { list-style: none; margin: 14px 0 0; padding: 0; text-align: left; }
+    .sp-pdrsteps-i { position: relative; display: flex; gap: 14px; padding: 0 0 18px; }
+    .sp-pdrsteps-i:last-child { padding-bottom: 0; }
+    .sp-pdrsteps-i:not(:last-child)::before { content: ''; position: absolute; left: 14px; top: 32px; bottom: 4px;
+        width: 2px; background: var(--sp-border); border-radius: 2px; }
+    .sp-pdrsteps-n { flex: 0 0 30px; height: 30px; border-radius: 50%; display: flex; align-items: center;
+        justify-content: center; background: var(--sp-accent); color: #fff; font-weight: 800; font-size: 0.85rem;
+        box-shadow: 0 0 0 4px var(--sp-accent-soft); }
+    .sp-pdrsteps-c { flex: 1; min-width: 0; padding-top: 3px; }
+    .sp-pdrsteps-how > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 8px;
+        font-weight: 700; font-size: 0.92rem; color: var(--sp-accent); padding: 2px 0; }
+    .sp-pdrsteps-how > summary::-webkit-details-marker { display: none; }
+    .sp-pdrsteps-how > summary::after { content: '\25BE'; font-size: 0.8rem; transition: transform 0.15s; }
+    .sp-pdrsteps-how:not([open]) > summary::after { transform: rotate(-90deg); }
+    .sp-pdrsteps-how > summary:hover { text-decoration: underline; }
+    .sp-pdrsteps-body { margin-top: 8px; padding: 10px 14px; border-left: 3px solid var(--sp-accent-soft);
+        font-size: 0.84rem; color: var(--sp-text-2); }
+    .sp-pdrsteps-body p { margin: 0 0 6px; }
+    .sp-pdrsteps-body ol { margin: 0 0 10px; padding-left: 20px; }
+    .sp-pdrsteps-body li { margin: 3px 0; }
+    .sp-pdrsteps .sp-filepick { display: flex; width: 100%; box-sizing: border-box; }
+    .sp-pdrsteps .sp-save { padding: 9px 16px; }
+    .sp-pdrsteps-note { margin-top: 6px; font-size: 0.78rem; color: var(--sp-muted); }
 
     /* ── Admin: Staff Attainments refresh ── */
     .sp-attn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
@@ -2268,22 +2286,23 @@ function credentialsSection(s) {
             + '<div class="sp-sub">Refresh <b>' + esc(s.Name || 'this person') + '\u2019s</b> college hours, '
             + 'transcript status and this year\u2019s PD training hours from their Gateways '
             + 'Professional Development Record (PDF).</div>'
-            /* Two numbered steps. Step 1 is everything about GETTING the PDR (choose the file;
-               how to pull it from Gateways; the Registry link). Step 2 reads it and shows the
-               before/after; the PDR is filed as soon as it is read, and the record changes only
-               when the preview is applied.
-               In the how-to, clicking the arrow or its text opens the steps; the Registry button
-               sits outside the <summary>, so it only opens Gateways and never toggles them. */
-            + '<div class="sp-pdrstep">'
-            + '<div class="sp-pdrstep-h"><span class="sp-pdrstep-n">Step 1</span> Choose the PDR</div>'
-            // Hidden native input + styled label, so the control can read "Click Here to upload
-            // your Current PDR" instead of the unchangeable "No file chosen".
-            + '<input type="file" id="pdrFile" accept=".pdf" style="display:none;">'
-            + '<label for="pdrFile" id="pdrFileLabel" class="sp-filepick">'
-            + 'Click Here to upload your Current PDR</label>'
-            + '<details class="sp-pdr" style="margin-top:10px;">'
-            + '<summary>How to pull a training record (PDR) from Gateways</summary>'
-            + '<div class="sp-pdr-body">'
+            /* Three numbered steps in ONE list (no separate boxes):
+                 1. Download the PDR from Gateways. The whole line is a <summary>, so clicking it
+                    opens the how-to and clicking again closes it. The Registry button sits inside
+                    the opened how-to, so it only opens Gateways and never toggles the steps.
+                 2. Choose the downloaded PDR (the styled label stands in for the hidden file input,
+                    so it can say this instead of the unchangeable "No file chosen").
+                 3. Preview and save: reads it and shows the before/after. The PDR is filed as soon
+                    as it is read; the record changes only when the preview is applied.
+               Same element ids as before (pdrFile, pdrFileLabel, pdrUpload, pdrMsg, pdrResult),
+               so wirePdr() and the preview/apply code are unchanged. */
+            + '<ol class="sp-pdrsteps">'
+            + '<li class="sp-pdrsteps-i">'
+            + '<span class="sp-pdrsteps-n">1</span>'
+            + '<div class="sp-pdrsteps-c">'
+            + '<details class="sp-pdrsteps-how">'
+            + '<summary>Download your training record (PDR) from Gateways</summary>'
+            + '<div class="sp-pdrsteps-body">'
             + '<p>The Professional Development Record lists every approved course with its '
             + 'Illinois Core Knowledge Areas, dates and credit hours.</p>'
             + '<ol>'
@@ -2293,20 +2312,28 @@ function credentialsSection(s) {
             + '<li>Click <b>Get My PDR</b>.</li>'
             + '<li>Enter the <b>start date of your career</b>.</li>'
             + '<li>Click <b>Get Report</b> to generate the official training record.</li>'
-            + '<li><b>Save it as a PDF</b>, then choose it in Step 1.</li>'
+            + '<li><b>Save it as a PDF</b>, then upload it in step 2.</li>'
             + '</ol>'
-            + '</div></details>'
-            + '<div style="margin-top:8px;">'
             + '<a class="sp-pdr-link" href="https://registry.ilgateways.com" target="_blank" rel="noopener noreferrer">'
-            + '\u2197 Open Gateways Registry</a></div>'
-            + '</div>'
-            + '<div class="sp-pdrstep">'
-            + '<div class="sp-pdrstep-h"><span class="sp-pdrstep-n">Step 2</span> Preview and save</div>'
+            + '\u2197 Open Gateways Registry</a>'
+            + '</div></details>'
+            + '</div></li>'
+            + '<li class="sp-pdrsteps-i">'
+            + '<span class="sp-pdrsteps-n">2</span>'
+            + '<div class="sp-pdrsteps-c">'
+            + '<input type="file" id="pdrFile" accept=".pdf" style="display:none;">'
+            + '<label for="pdrFile" id="pdrFileLabel" class="sp-filepick">'
+            + 'Click here to upload your Current PDR</label>'
+            + '</div></li>'
+            + '<li class="sp-pdrsteps-i">'
+            + '<span class="sp-pdrsteps-n">3</span>'
+            + '<div class="sp-pdrsteps-c">'
             + '<button type="button" id="pdrUpload" class="sp-save">Click here to preview and save your Current uploaded PDR</button>'
             + '<span id="pdrMsg" class="sp-savemsg"></span>'
-            + '<div class="sp-sub" style="text-align:left;margin:8px 0 0;">You\u2019ll see exactly what changes before anything is saved.</div>'
+            + '<div class="sp-pdrsteps-note">You\u2019ll see exactly what changes before anything is saved.</div>'
             + '<div id="pdrResult"></div>'
-            + '</div>'
+            + '</div></li>'
+            + '</ol>'
             + '</div>';
     }
 
@@ -3380,7 +3407,7 @@ function wirePdr() {
                 label.textContent = fileEl.files[0].name;
                 label.classList.add('has-file');
             } else {
-                label.textContent = 'Click Here to upload your Current PDR';
+                label.textContent = 'Click here to upload your Current PDR';
                 label.classList.remove('has-file');
             }
         });
