@@ -405,6 +405,13 @@
     }
     .sp-filepick:hover { border-color: var(--sp-accent); background: var(--sp-accent-soft); }
     .sp-filepick.has-file { color: var(--sp-text); font-weight: 600; border-style: solid; }
+    /* Update from PDR: two numbered steps, each in its own panel so the layout reads top to bottom. */
+    .sp-pdrstep { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--sp-border); border-radius: 8px;
+        background: var(--sp-surface); text-align: left; }
+    .sp-pdrstep-h { font-size: 0.86rem; font-weight: 700; color: var(--sp-text); margin-bottom: 8px; }
+    .sp-pdrstep-n { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 10px;
+        background: var(--sp-accent); color: #fff; font-size: 0.72rem; font-weight: 800; }
+    .sp-pdrstep .sp-filepick { display: flex; width: 100%; box-sizing: border-box; }
 
     /* ── Admin: Staff Attainments refresh ── */
     .sp-attn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
@@ -2258,31 +2265,23 @@ function credentialsSection(s) {
         html += '<div class="sp-card sp-pdrup">'
             + '<button type="button" id="pdrClose" class="sp-pdrclose" title="Close" aria-label="Close">\u00d7</button>'
             + '<h2>Update from PDR</h2>'
-            + '<div class="sp-sub">Upload <b>' + esc(s.Name || 'this person') + '\u2019s</b> '
-            + 'Professional Development Record (PDF) to refresh their college hours, transcript '
-            + 'status and this year\u2019s PD training hours. You\u2019ll see exactly what changes '
-            + 'before anything is saved.</div>'
-            + '<div class="sp-attn-row">'
-            // Hidden native input + styled label, so the control can read "click here to
-            // select your current PDR" instead of the unchangeable "No file chosen".
+            + '<div class="sp-sub">Refresh <b>' + esc(s.Name || 'this person') + '\u2019s</b> college hours, '
+            + 'transcript status and this year\u2019s PD training hours from their Gateways '
+            + 'Professional Development Record (PDF).</div>'
+            /* Two numbered steps. Step 1 is everything about GETTING the PDR (choose the file;
+               how to pull it from Gateways; the Registry link). Step 2 reads it and shows the
+               before/after; the PDR is filed as soon as it is read, and the record changes only
+               when the preview is applied.
+               In the how-to, clicking the arrow or its text opens the steps; the Registry button
+               sits outside the <summary>, so it only opens Gateways and never toggles them. */
+            + '<div class="sp-pdrstep">'
+            + '<div class="sp-pdrstep-h"><span class="sp-pdrstep-n">Step 1</span> Choose the PDR</div>'
+            // Hidden native input + styled label, so the control can read "Click Here to upload
+            // your Current PDR" instead of the unchangeable "No file chosen".
             + '<input type="file" id="pdrFile" accept=".pdf" style="display:none;">'
             + '<label for="pdrFile" id="pdrFileLabel" class="sp-filepick">'
-            + 'Click Here to upload your current PDR (Professional Development Record)</label>'
-            + '</div>'
-            // The button sits under the file box: choose the PDR, then preview it. The PDR is
-            // filed as soon as it is read; the record changes only when the preview is applied.
-            + '<div class="sp-attn-row" style="margin-top:8px;">'
-            + '<button type="button" id="pdrUpload" class="sp-save">Preview and save your uploaded PDR</button>'
-            + '<span id="pdrMsg" class="sp-savemsg"></span>'
-            + '</div>'
-            + '<div id="pdrResult"></div>'
-            /* The how-to, collapsed. Clicking the arrow or its text opens the steps. The
-               "Open Gateways Registry" button sits on its own line underneath, outside the
-               <summary>, so it only opens Gateways and never toggles the steps. It stays
-               visible whether or not the steps are open.
-               The old "Open most recent PDR" and "Open my Gateways page" buttons were removed
-               as duplicates of the tab-strip "\u2197 PDR" button and this link. */
-            + '<details class="sp-pdr" style="margin-top:14px;">'
+            + 'Click Here to upload your Current PDR</label>'
+            + '<details class="sp-pdr" style="margin-top:10px;">'
             + '<summary>How to pull a training record (PDR) from Gateways</summary>'
             + '<div class="sp-pdr-body">'
             + '<p>The Professional Development Record lists every approved course with its '
@@ -2295,12 +2294,20 @@ function credentialsSection(s) {
             + '<li>Click <b>Get My PDR</b>.</li>'
             + '<li>Enter the <b>start date of your career</b>.</li>'
             + '<li>Click <b>Get Report</b> to generate the official training record.</li>'
-            + '<li><b>Save it as a PDF</b>, then upload it above.</li>'
+            + '<li><b>Save it as a PDF</b>, then choose it in Step 1.</li>'
             + '</ol>'
             + '</div></details>'
             + '<div style="margin-top:8px;">'
             + '<a class="sp-pdr-link" href="https://registry.ilgateways.com" target="_blank" rel="noopener noreferrer">'
             + '\u2197 Open Gateways Registry</a></div>'
+            + '</div>'
+            + '<div class="sp-pdrstep">'
+            + '<div class="sp-pdrstep-h"><span class="sp-pdrstep-n">Step 2</span> Preview and save</div>'
+            + '<button type="button" id="pdrUpload" class="sp-save">Click here to preview and save your Current uploaded PDR</button>'
+            + '<span id="pdrMsg" class="sp-savemsg"></span>'
+            + '<div class="sp-sub" style="text-align:left;margin:8px 0 0;">You\u2019ll see exactly what changes before anything is saved.</div>'
+            + '<div id="pdrResult"></div>'
+            + '</div>'
             + '</div>';
     }
 
@@ -3374,7 +3381,7 @@ function wirePdr() {
                 label.textContent = fileEl.files[0].name;
                 label.classList.add('has-file');
             } else {
-                label.textContent = 'Click Here to upload your current PDR (Professional Development Record)';
+                label.textContent = 'Click Here to upload your Current PDR';
                 label.classList.remove('has-file');
             }
         });
@@ -3442,7 +3449,7 @@ async function runPdrPreview() {
         if (msg) { msg.className = 'sp-savemsg bad'; msg.textContent = 'Could not read it: ' + (e.message || e); }
         if (out) out.innerHTML = '';
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Preview and save your uploaded PDR'; }
+        if (btn) { btn.disabled = false; btn.textContent = 'Click here to preview and save your Current uploaded PDR'; }
     }
 }
 
