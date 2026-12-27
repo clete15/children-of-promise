@@ -4552,7 +4552,9 @@ const PICC_ITEMS = [
     {
         num: 'CB5', title: 'Classroom food service',
         requires: 'The program provides food service meeting the applicable standards.',
-        evidence: 'Menus, meal counts, CACFP records.'
+        // The first three labels are unchanged so files already filed keep their [code] tags.
+        evidenceTypes: ['Menus', 'meal counts', 'CACFP records', 'Infant Feeding Procedures', 'Food Monitoring Visit'],
+        evidence: 'Menus, meal counts, CACFP records, infant feeding procedures, food monitoring visit.'
     },
     {
         num: 'CB6', title: 'Classroom staff qualifications',
