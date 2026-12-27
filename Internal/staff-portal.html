@@ -2267,22 +2267,21 @@ function credentialsSection(s) {
             // select your current PDR" instead of the unchangeable "No file chosen".
             + '<input type="file" id="pdrFile" accept=".pdf" style="display:none;">'
             + '<label for="pdrFile" id="pdrFileLabel" class="sp-filepick">'
-            + 'Click here to select your current PDR (Professional Development Record)</label>'
+            + 'Click Here to upload your current PDR (Professional Development Record)</label>'
             + '<button type="button" id="pdrUpload" class="sp-save">Preview PDR</button>'
-            /* Registry link sits right beside "Preview PDR" so the two steps — go get
-               the PDR, upload it — are together. Outline style so it reads as the
-               secondary action. The old "Open most recent PDR" and "Open my Gateways
-               page" buttons were removed as duplicates (of the tab-strip "\u2197 PDR"
-               button and this link, respectively). */
-            + '<a class="sp-pdr-link" href="https://registry.ilgateways.com" target="_blank" rel="noopener">'
-            + '\u2197 Open the Gateways Registry</a>'
             + '<span id="pdrMsg" class="sp-savemsg"></span>'
             + '</div>'
             + '<div id="pdrResult"></div>'
-            // The how-to lives inside this card now: collapsed, right where the PDR
-            // is actually uploaded, so pulling it and using it sit together.
+            /* The how-to, collapsed. The arrow and its text open the steps; the
+               "Open Gateways Registry" button sits at the right of that same line and only
+               opens Gateways (a link inside <summary> follows the link without toggling it).
+               The old "Open most recent PDR" and "Open my Gateways page" buttons were removed
+               as duplicates of the tab-strip "\u2197 PDR" button and this link. */
             + '<details class="sp-pdr" style="margin-top:14px;">'
-            + '<summary>How to pull a training record (PDR) from Gateways</summary>'
+            + '<summary>How to pull a training record (PDR) from Gateways'
+            + '<a class="sp-pdr-link" href="https://registry.ilgateways.com" target="_blank" rel="noopener noreferrer" '
+            + 'style="float:right;margin-top:-4px;" onclick="event.stopPropagation()">\u2197 Open Gateways Registry</a>'
+            + '</summary>'
             + '<div class="sp-pdr-body">'
             + '<p>The Professional Development Record lists every approved course with its '
             + 'Illinois Core Knowledge Areas, dates and credit hours \u2014 it is what we use to '
@@ -2296,8 +2295,6 @@ function credentialsSection(s) {
             + '<li>Click <b>Get Report</b> to generate the official training record.</li>'
             + '<li><b>Save it as a PDF</b>, then upload it above.</li>'
             + '</ol>'
-            /* The "Open the Gateways Registry" button moved up beside "Read & preview";
-               it is no longer repeated here at the foot of the how-to. */
             + '</div></details>'
             + '</div>';
     }
@@ -3372,7 +3369,7 @@ function wirePdr() {
                 label.textContent = fileEl.files[0].name;
                 label.classList.add('has-file');
             } else {
-                label.textContent = 'Click here to select your current PDR (Professional Development Record)';
+                label.textContent = 'Click Here to upload your current PDR (Professional Development Record)';
                 label.classList.remove('has-file');
             }
         });
