@@ -397,7 +397,10 @@
             if (!/^\/pas\//i.test(u.pathname)
                 && !/^\/staff\/handouts\//i.test(u.pathname)
                 && !/^\/staff\/grants-library\.html$/i.test(u.pathname)
-                && !/^\/staff\/office\.html$/i.test(u.pathname)) return;
+                && !/^\/staff\/office\.html$/i.test(u.pathname)
+                //   /staff/silver-remaining.html  the ExceleRate Silver checklist, opened from PI CB2;
+                //                                 it reads /api/staff and showed "no staff records" without it.
+                && !/^\/staff\/silver-remaining\.html$/i.test(u.pathname)) return;
             window.CofpAuth.handoffToken();
         }, true);
     } catch (e) { /* no document (shouldn't happen for a page script) — skip */ }

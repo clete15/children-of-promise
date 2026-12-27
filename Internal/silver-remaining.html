@@ -121,7 +121,7 @@ function build() {
     const msg = document.getElementById('msg'), out = document.getElementById('out');
     try {
         await loadTrainingData();
-        if (!staffRecords.length) throw new Error('no staff records came back');
+        if (!staffRecords.length) throw new Error('no staff records came back \u2014 this tab is probably not signed in');
         out.innerHTML = build();
         out.style.display = '';
         msg.style.display = 'none';
