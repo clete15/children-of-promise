@@ -2272,16 +2272,14 @@ function credentialsSection(s) {
             + '<span id="pdrMsg" class="sp-savemsg"></span>'
             + '</div>'
             + '<div id="pdrResult"></div>'
-            /* The how-to, collapsed. The arrow and its text open the steps; the
-               "Open Gateways Registry" button sits at the right of that same line and only
-               opens Gateways (a link inside <summary> follows the link without toggling it).
+            /* The how-to, collapsed. Clicking the arrow or its text opens the steps. The
+               "Open Gateways Registry" button sits on its own line underneath, outside the
+               <summary>, so it only opens Gateways and never toggles the steps. It stays
+               visible whether or not the steps are open.
                The old "Open most recent PDR" and "Open my Gateways page" buttons were removed
                as duplicates of the tab-strip "\u2197 PDR" button and this link. */
             + '<details class="sp-pdr" style="margin-top:14px;">'
-            + '<summary>How to pull a training record (PDR) from Gateways'
-            + '<a class="sp-pdr-link" href="https://registry.ilgateways.com" target="_blank" rel="noopener noreferrer" '
-            + 'style="float:right;margin-top:-4px;" onclick="event.stopPropagation()">\u2197 Open Gateways Registry</a>'
-            + '</summary>'
+            + '<summary>How to pull a training record (PDR) from Gateways</summary>'
             + '<div class="sp-pdr-body">'
             + '<p>The Professional Development Record lists every approved course with its '
             + 'Illinois Core Knowledge Areas, dates and credit hours \u2014 it is what we use to '
@@ -2296,6 +2294,9 @@ function credentialsSection(s) {
             + '<li><b>Save it as a PDF</b>, then upload it above.</li>'
             + '</ol>'
             + '</div></details>'
+            + '<div style="margin-top:8px;">'
+            + '<a class="sp-pdr-link" href="https://registry.ilgateways.com" target="_blank" rel="noopener noreferrer">'
+            + '\u2197 Open Gateways Registry</a></div>'
             + '</div>';
     }
 
