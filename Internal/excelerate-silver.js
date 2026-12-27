@@ -206,6 +206,9 @@ async function saveAssessment(roomNumber, instrumentKey, field, value) {
 let staffRecords = [];
 let trainingRecords = [];
 
+// Names (first word onward) of people who are not part of the Silver calculations.
+const SILVER_LEFT_OUT = [/^clete\b/i];
+
 // Role-based classification. The email is explicit that assistants count toward
 // ratio, so paraprofessionals and assistants are teaching staff here.
 function isDirector(s) {
@@ -618,6 +621,12 @@ async function loadTrainingData() {
         if (!Array.isArray(staffRecords)) staffRecords = [];
         if (!Array.isArray(trainingRecords)) trainingRecords = [];
         if (!Array.isArray(silverAssessments)) silverAssessments = [];
+        /* People who take no part in ExceleRate Silver at all: not in the director list, the
+           training matrix, nor any Standard 4 count. Clete is left out by the centre's decision.
+           Anyone marked inactive (Classrooms & Staffing > +/- Teacher) is left out too, even
+           though /api/staff already omits them, so a former employee can never be counted. */
+        staffRecords = staffRecords.filter(s => !SILVER_LEFT_OUT.some(re => re.test(s.Name || ''))
+            && String(s.Active) !== '0');
         await Promise.all([loadClassrooms(), loadStudents()]);
     } catch (e) {
         console.error('Failed to load training data', e);

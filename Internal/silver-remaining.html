@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>What is left for ExceleRate Silver – Children Of Promise</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #1e293b; background: #f1f5f9; margin: 0; padding: 24px; }
+        .sheet { max-width: 820px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 28px 32px; box-shadow: 0 2px 14px rgba(0,0,0,0.08); }
+        h1 { font-size: 1.35rem; margin: 0 0 4px; color: #1e3a8a; }
+        .sub { font-size: 0.82rem; color: #64748b; margin-bottom: 18px; line-height: 1.5; }
+        .score { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0 20px; }
+        .score div { flex: 1 1 150px; border: 1.5px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; }
+        .score b { display: block; font-size: 1.5rem; }
+        .score span { font-size: 0.72rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; }
+        .item { border: 1.5px solid #e2e8f0; border-left-width: 6px; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+        .item.todo { border-left-color: #f59e0b; background: #fffbeb; }
+        .item.done { border-left-color: #22c55e; background: #f0fdf4; }
+        .item h2 { font-size: 0.92rem; margin: 0 0 3px; display: flex; justify-content: space-between; gap: 10px; }
+        .tag { font-size: 0.68rem; font-weight: 800; padding: 2px 9px; border-radius: 10px; white-space: nowrap; align-self: flex-start; }
+        .todo .tag { background: #fef3c7; color: #92400e; }
+        .done .tag { background: #dcfce7; color: #166534; }
+        .item p { margin: 3px 0; font-size: 0.8rem; line-height: 1.5; }
+        .need { font-weight: 700; }
+        .foot { margin-top: 18px; font-size: 0.72rem; color: #64748b; line-height: 1.6; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+        .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 0.78rem; }
+        .bar a, .bar button { color: #2563eb; font-weight: 700; text-decoration: none; background: none; border: 1px solid #bfdbfe; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 0.78rem; }
+        #msg { padding: 30px; text-align: center; color: #64748b; }
+        @media print { body { background: #fff; padding: 0; } .sheet { box-shadow: none; } .bar { display: none; } }
+    </style>
+</head>
+<body>
+<div class="sheet">
+    <div class="bar"><a href="/staff/excelerate.html">&larr; ExceleRate Silver</a><button type="button" onclick="window.print()">Print</button></div>
+    <h1>🥈 What is left for ExceleRate Silver</h1>
+    <div class="sub">Worked out live from the staff, training and classroom records, the same figures as the ExceleRate Silver page. <span id="asOf"></span></div>
+    <div id="msg">Reading the records…</div>
+    <div id="out" style="display:none;"></div>
+</div>
+
+<script src="app.js"></script>
+<script src="/staff/auth.js"></script>
+<!-- The same calculations as the ExceleRate Silver page. It only draws into a page that has its
+     own host elements, so loading it here just makes its functions available. -->
+<script src="excelerate-silver.js?v=20261220"></script>
+<script>
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const first = s => String(s.Name || '').split(' ')[0];
+const names = arr => arr.length ? arr.map(first).join(', ') : 'nobody';
+
+function item(done, title, body) {
+    return '<div class="item ' + (done ? 'done' : 'todo') + '"><h2><span>' + esc(title) + '</span><span class="tag">'
+        + (done ? '\u2713 Done' : 'To do') + '</span></h2>' + body + '</div>';
+}
+
+function build() {
+    const items = [];
+    const a = evaluate4A(), b = evaluate4B(), c = evaluate4C(), e = evaluateHowErsWorks();
+
+    // 4A
+    items.push(item(a.met, '4A  Director credential',
+        a.met ? '<p>' + esc(names(a.qualified)) + ' holds a Director Credential at Level I or above.</p>'
+              : '<p class="need">Needs a Gateways Illinois Director Credential (Level I or above) or a Principal Endorsement.</p>'
+                + '<p>Directors on record: ' + esc(names(a.directors)) + '.</p>'));
+
+    // 4B  ECE
+    const eceShort = Math.max(0, b.eceNeeded - b.ece3.length);
+    items.push(item(b.eceMet, '4B  ECE Credential, Level 3 or above',
+        '<p>' + b.ece3.length + ' of ' + b.staff.length + ' teaching staff hold it. Need ' + b.eceNeeded + ' (30%).</p>'
+        + (b.eceMet ? '<p>Holding it: ' + esc(names(b.ece3)) + '.</p>'
+                    : '<p class="need">' + eceShort + ' more ' + (eceShort === 1 ? 'person needs' : 'people need') + ' ECE Level 3.</p>'
+                      + '<p>Not yet: ' + esc(names(b.staff.filter(s => !b.ece3.includes(s)))) + '.</p>')));
+
+    // 4B  Infant/Toddler
+    const itShort = Math.max(0, b.itNeeded - b.itOk.length);
+    items.push(item(b.itMet, '4B  Infant Toddler Credential, Level 2 or above',
+        '<p>' + b.itOk.length + ' of ' + b.itStaff.length + ' infant and toddler staff hold it. Need ' + b.itNeeded + ' (30%).</p>'
+        + (b.itMet ? '<p>Holding it: ' + esc(names(b.itOk)) + '.</p>'
+                   : '<p class="need">' + itShort + ' more ' + (itShort === 1 ? 'person needs' : 'people need') + ' an Infant Toddler Credential at Level 2.</p>'
+                     + '<p>Not yet: ' + esc(names(b.itStaff.filter(s => !b.itOk.includes(s)))) + '.</p>')));
+
+    // 4C
+    const pdBody = '<p>Every teaching staff member needs ' + PD_HOURS_REQUIRED + ' professional development hours in ' + PD_YEAR + '.</p>'
+        + '<p>' + c.met.length + ' of ' + c.staff.length + ' are there.</p>'
+        + (c.short.length ? '<p class="need">Short: ' + esc(c.short.map(s => first(s) + ' (' + pdHoursCurrent(s) + ' h)').join(', ')) + '.</p>' : '')
+        + (c.unknown.length ? '<p>No ' + PD_YEAR + ' hours recorded yet: ' + esc(names(c.unknown)) + '. Add them from each person\u2019s PDR.</p>' : '');
+    items.push(item(c.allMet, '4C  Professional development hours', pdBody));
+
+    // How ERS Works
+    const ersMissing = staffRecords.filter(s => (isDirector(s) || isTeachingStaff(s)) && !trainingDone(s.Id, 'howERSWorks'));
+    const ersDone = e.directorMet && e.halfMet;
+    items.push(item(ersDone, '"How ERS Works" training',
+        '<p>Director: ' + (e.directorMet ? 'done' : '<span class="need">not done</span>') + '. Teaching staff: ' + e.teachingDone + ' of ' + e.teachingTotal + ' (need ' + e.teachingNeeded + ').</p>'
+        + (ersDone ? '' : '<p>Still to take it: ' + esc(names(ersMissing)) + '.</p>')));
+
+    // Self-assessments
+    const rooms = (typeof classrooms === 'undefined' ? [] : classrooms).filter(r => r.Room);
+    rooms.forEach(room => {
+        const inst = instrumentForRoom(room), meta = SILVER_INSTRUMENTS[inst.key];
+        const rec = assessmentRecord(room.RoomNumber, inst.key) || {};
+        const done = !!rec.CompletedDate && !!rec.UploadedDate;
+        const todo = [];
+        if (!rec.CompletedDate) todo.push('complete the ' + meta.name + ' scoresheet');
+        if (!rec.UploadedDate) todo.push('upload it to the Padlet');
+        items.push(item(done, meta.name + '  \u2013  ' + room.Room,
+            done ? '<p>Scoresheet completed ' + esc(rec.CompletedDate) + ' and uploaded ' + esc(rec.UploadedDate) + '.</p>'
+                 : '<p class="need">' + esc(todo.join(', then ')) + '.</p>'));
+    });
+
+    const left = items.filter(h => h.indexOf('item todo') !== -1).length;
+    const score = '<div class="score"><div><b>' + (items.length - left) + ' of ' + items.length + '</b><span>items done</span></div>'
+        + '<div><b>' + left + '</b><span>left to do</span></div></div>';
+    const tail = '<div class="foot">Also still to do outside this page: the PAS (Program Administration Scale) self-assessment, and the final upload of the documents to the '
+        + '<a href="https://padlet.com/CCRRBrightpoint/children-of-promise-excelerate-silver-center-ps99xl8sgbx8rdgo" target="_blank" rel="noopener noreferrer">ExceleRate Silver Padlet</a>. '
+        + '<br>Counted: ' + b.staff.length + ' teaching staff. Left out of every figure: Clete, and anyone marked inactive.</div>';
+    return score + items.join('') + tail;
+}
+
+(async function () {
+    const msg = document.getElementById('msg'), out = document.getElementById('out');
+    try {
+        await loadTrainingData();
+        if (!staffRecords.length) throw new Error('no staff records came back');
+        out.innerHTML = build();
+        out.style.display = '';
+        msg.style.display = 'none';
+        document.getElementById('asOf').textContent = 'As of ' + new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) + '.';
+    } catch (err) {
+        // Say so, rather than showing an empty list that would read as "nothing left to do".
+        msg.style.color = '#b91c1c';
+        msg.style.fontWeight = '700';
+        msg.textContent = 'Could not read the records (' + (err.message || err) + '). Sign in at /me and reload.';
+    }
+})();
+</script>
+</body>
+</html>

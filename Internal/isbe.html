@@ -1283,6 +1283,18 @@
     </div>
 </div>
 
+<!-- Credential update offered after a CB2 Staff Education Reports upload. -->
+<dialog id="attnReviewDlg" style="width:min(760px,94vw);max-height:86vh;padding:0;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+        <strong>Update staff credentials from this report</strong>
+        <button type="button" class="picc-btn" onclick="document.getElementById('attnReviewDlg').close()">Close</button>
+    </div>
+    <div style="padding:6px 16px 16px;overflow:auto;max-height:70vh;">
+        <div style="font-size:0.76rem;color:#64748b;margin:8px 0;">The report is filed as evidence. Nothing on a staff record changes until you apply it here. This is what ExceleRate Silver Standard 4 reads.</div>
+        <div id="attnReviewBody"></div>
+    </div>
+</dialog>
+
 <!-- PICC document forms (Family Centered Assessment, Individual Family Goal Plan,
      Transition Plan, Referral). One shared shell; the body is rendered from the
      spec in pi-forms.js so all four share this markup. -->
@@ -5742,11 +5754,96 @@ function uploadEvidenceType(num, code, program, input) {
         }
         say('\u2713 Filed as ' + res.j.name, '#166534');
         input.value = '';
+        /* The Staff Education Reports line is the Gateways "Staff Education and Credentials"
+           report, which is also what updates each person's credentials (ExceleRate Silver
+           Standard 4 reads them). So offer to read it now. It only PREVIEWS: nothing on a staff
+           record changes until the changes are approved in the window. */
+        if (num === 'CB2' && code === evidenceTypeCode('Staff Education Reports') && /\.pdf$/i.test(file.name)) {
+            attnReviewFromEvidence(file, say);
+        }
         // Re-read the library so the type flips to blue straight away.
         docIndexState = 'idle';
         docIndex = null;
         loadDocIndex(program === 'PFA' ? 'PFA' : 'PI');
       }).catch(function () { say('Upload failed \u2014 no connection to the server', '#b91c1c'); });
+}
+
+/* ── Credential update from the Staff Education Reports upload (PI CB2) ─────────────────
+   Same server endpoints the Staff Portal's "Upload Staff Attainments" uses, so there is one
+   parser and one set of rules. Preview first; a person's record is only written when the
+   changes are approved here. Former staff and anyone left out of ExceleRate never appear. */
+var ATTN_REVIEW = [];
+function attnReviewFromEvidence(file, say) {
+    var dlg = document.getElementById('attnReviewDlg');
+    var body = document.getElementById('attnReviewBody');
+    if (!dlg || !body) return;
+    body.innerHTML = '<div style="padding:14px;color:#64748b;">Reading the report\u2026</div>';
+    if (!dlg.open) dlg.showModal();
+    var fd = new FormData();
+    fd.append('file', file, file.name);
+    fetch('/api/staff-attainments-preview', {
+        method: 'POST', headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {}, body: fd
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+        if (!res.ok || !res.j.success) throw new Error((res.j && res.j.error) || 'could not read the report');
+        ATTN_REVIEW = res.j.results || [];
+        renderAttnReview();
+    }).catch(function (e) {
+        body.innerHTML = '<div style="padding:14px;color:#b91c1c;font-weight:700;">The file was filed as evidence, but the credentials could not be read from it: '
+            + escapeHtml(e.message || String(e)) + '</div>';
+    });
+}
+function attnReviewLine(label, before, after) {
+    if (String(before || '') === String(after || '')) return '';
+    return '<div style="margin:6px 0;font-size:0.76rem;"><div style="font-weight:700;color:#475569;">' + escapeHtml(label) + '</div>'
+        + '<div style="color:#991b1b;text-decoration:line-through;">' + (before ? escapeHtml(before) : '<em>(empty)</em>') + '</div>'
+        + '<div style="color:#166534;">' + (after ? escapeHtml(after) : '<em>(cleared)</em>') + '</div></div>';
+}
+function renderAttnReview() {
+    var body = document.getElementById('attnReviewBody');
+    var changed = ATTN_REVIEW.filter(function (r) { return r.matched && r.changed; });
+    var same = ATTN_REVIEW.filter(function (r) { return r.matched && !r.changed; }).length;
+    var unmatched = ATTN_REVIEW.filter(function (r) { return !r.matched; });
+    var h = '';
+    if (changed.length) {
+        h += '<button type="button" class="picc-btn picc-btn-primary" onclick="applyAttnReview(' + JSON.stringify(changed.map(function (r) { return ATTN_REVIEW.indexOf(r); })) + ')">Apply all ' + changed.length + '</button>';
+        h += changed.map(function (r) {
+            return '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-top:10px;">'
+                + '<div style="font-weight:800;">' + escapeHtml(r.staffName || r.parsedName) + ' <span style="font-weight:600;color:#64748b;font-size:0.72rem;">' + escapeHtml(r.registryId || '') + '</span></div>'
+                + attnReviewLine('Credentials held', r.current.eceCredentials, r.proposed.eceCredentials)
+                + attnReviewLine('Gateways credential', r.current.gateways, r.proposed.gateways)
+                + attnReviewLine('Notes (old text is archived)', r.current.notes, r.proposed.notes)
+                + '<button type="button" class="picc-btn" style="margin-top:6px;" onclick="applyAttnReview([' + ATTN_REVIEW.indexOf(r) + '])">Apply this</button></div>';
+        }).join('');
+    } else {
+        h += '<div style="padding:10px 0;font-weight:700;color:#166534;">\u2713 Nothing to change. Every matched record already agrees with the report.</div>';
+    }
+    if (same) h += '<div style="margin-top:10px;font-size:0.76rem;color:#64748b;">' + same + ' record(s) already up to date.</div>';
+    if (unmatched.length) {
+        h += '<div style="margin-top:10px;font-size:0.76rem;color:#92400e;">Not matched to a current staff record: '
+            + unmatched.map(function (u) { return escapeHtml(u.parsedName || '(no name)') + ' (' + escapeHtml(u.registryId || 'no N#') + ')'; }).join(', ') + '.</div>';
+    }
+    body.innerHTML = h;
+}
+function applyAttnReview(indexes) {
+    var changes = indexes.map(function (i) { return ATTN_REVIEW[i]; })
+        .filter(function (r) { return r && r.matched && r.staffId; })
+        .map(function (r) { return { staffId: r.staffId, gateways: r.proposed.gateways, notes: r.proposed.notes, eceCredentials: r.proposed.eceCredentials }; });
+    if (!changes.length) return;
+    var hdr = Object.assign({ 'Content-Type': 'application/json' }, (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {});
+    fetch('/api/staff-attainments-apply', { method: 'POST', headers: hdr, body: JSON.stringify({ changes: changes }) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+            var done = (res.j && res.j.applied) || [];
+            done.forEach(function (id) {
+                var src = ATTN_REVIEW.find(function (r) { return String(r.staffId) === String(id); });
+                if (src) { src.current = Object.assign({}, src.proposed); src.changed = false; }
+            });
+            if (!res.ok || (res.j && res.j.failed && res.j.failed.length)) {
+                alert('Applied ' + done.length + ', but some failed: ' + JSON.stringify((res.j && (res.j.failed || res.j.error)) || 'unknown'));
+            }
+            renderAttnReview();
+        }).catch(function () { alert('Could not reach the server. Nothing was applied.'); });
 }
 
 /* Every indexed file whose folder maps to this checklist item. An item number

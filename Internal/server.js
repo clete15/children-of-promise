@@ -8918,11 +8918,16 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
             const sr = runSQLRows(
                 `SELECT Id, ISNULL(Name,'') AS Name, ISNULL(RegistryId,'') AS RegistryId,
                         ISNULL(EceCredentials,'') AS EceCredentials, ISNULL(Gateways,'') AS Gateways,
-                        ISNULL(Notes,'') AS Notes
-                 FROM Staff WHERE ISNULL(Active,1)=1`,
+                        ISNULL(Notes,'') AS Notes, ISNULL(CAST(Active AS INT),1) AS Active
+                 FROM Staff`,
                 staffEnsureSQL() + 'GO\n');
             if (!sr.ok) return sendJSON(res, 500, { error: sr.error });
-            const staff = sr.rows;
+            /* Active staff are matched first. Former staff stay in the list ONLY so that someone
+               who no longer works here is recognised and left out of the preview, instead of
+               showing up as "not matched". People the centre leaves out of ExceleRate (Clete)
+               are dropped the same way. */
+            const staff = sr.rows.slice().sort((a, b) => (parseInt(b.Active, 10) || 0) - (parseInt(a.Active, 10) || 0));
+            const leftOut = row => !!row && (String(row.Active) === '0' || /^clete\b/i.test(row.Name));
 
             const norm = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
             const rd = String(ex.text || '').match(/Report as of:\s*(\d{1,2}\/\d{1,2}\/\d{4})/i);
@@ -8964,12 +8969,13 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
                         || (out.proposed.notes !== row.Notes)
                         || (out.proposed.eceCredentials !== row.EceCredentials);
                 }
+                if (row && leftOut(row)) return null;
                 return out;
-            });
+            }).filter(Boolean);
 
-            console.log('[ATTAINMENTS] parsed ' + entries.length + ' entries, matched '
-                + results.filter(r => r.matched).length);
-            return sendJSON(res, 200, { success: true, count: entries.length, results: results });
+            console.log('[ATTAINMENTS] parsed ' + entries.length + ' entries, kept ' + results.length
+                + ', matched ' + results.filter(r => r.matched).length);
+            return sendJSON(res, 200, { success: true, count: results.length, results: results });
         });
         return;
     }
