@@ -4453,7 +4453,7 @@ const PICC_ITEMS = [
             'D. Start and end time',
             'E. A PI-funded teacher is in the classroom throughout PI operating hours'
         ],
-        guidance: 'Some children attend PI hours only while others receive extended hours through CCAP or Early Head Start. Maintain the classroom schedules for the PI program and lesson plans specific to the PI period.',
+        guidance: 'Some children attend PI hours only while others receive extended hours through CCAP. Maintain the classroom schedules for the PI program and lesson plans specific to the PI period.',
         /* One line per document we actually keep, rather than the generic "Class
            schedules": the program-wide schedule plus one per PI room. Each line turns blue
            when a file carrying its [code] tag is on file, so a missing room schedule shows
@@ -4471,21 +4471,14 @@ const PICC_ITEMS = [
         evidence: 'PI program schedule, PI infant/toddler, toddler and 2s schedules, PI-specific lesson plans.'
     },
     {
-        num: 'CB2', title: 'DCFS licensure, ExceleRate and Early Head Start',
+        num: 'CB2', title: 'DCFS licensure and ExceleRate',
         requires: 'Current DCFS license, and evidence of work toward the next ExceleRate Circle of Quality.',
         subs: [
             'A. Current DCFS licensure, with license number and expiration date',
-            'B. Alignment with Early Head Start / Head Start, if applicable',
-            'C. Working toward the next advanced ExceleRate level',
-            'D. Description of the evidence of that work'
+            'B. Working toward the next advanced ExceleRate level',
+            'C. Description of the evidence of that work'
         ],
-        /* No Early Head Start evidence row: we are not an Early Head Start / Head Start
-           program, so that document does not exist for us and its upload row could never
-           turn blue — a permanently unsatisfiable line on the card reads as an item we
-           are failing. Sub-item B below still records that the reviewer asks about EHS
-           alignment "if applicable", because that is their checklist, not ours.
-
-           Two lines, as the office keeps them. "DCFS License" must stay spelled exactly
+        /* Two lines, as the office keeps them. "DCFS License" must stay spelled exactly
            so: its code is "dcfs-license", the tag the licence already on file carries.
 
            No licence-details panel here any more (licensePanel removed, Dec 2026): the
@@ -4709,9 +4702,9 @@ const PFA_CHECKLIST_ITEMS = [
         subs: ['20 children per session maximum', 'Staff to child ratio is met',
                'A waiting list system is established when the maximum number of children are enrolled'],
         /* The 15-child floor is the part most likely to be misread against us. The
-           instrument names Head Start and DCFS licensing as exceptions to it, and we
-           are DCFS-licensed, so a session under 15 is not a finding here. */
-        guidance: 'The minimum of 15 applies to the inclusive model, with exceptions for Head Start and DCFS licensing. Children of Promise is DCFS-licensed, so the exception applies.',
+           instrument names DCFS licensing as an exception to it, and we are
+           DCFS-licensed, so a session under 15 is not a finding here. */
+        guidance: 'The minimum of 15 applies to the inclusive model, with an exception for DCFS licensing. Children of Promise is DCFS-licensed, so the exception applies.',
         evidence: 'Class lists, waiting list or a written process for developing one.',
         excelerate: '3B. Group Size and Staff/Child Ratio',
         waitlistLink: true,
@@ -4872,11 +4865,11 @@ const PFA_CHECKLIST_ITEMS = [
         ]
     },
     {
-        num: 'Item14', n: '14', title: 'Community collaboration plan and Head Start MOU',
-        requires: 'A written plan, updated yearly, outlining collaboration with the local early childhood community, and a signed Memorandum of Understanding with local Head Start.',
+        num: 'Item14', n: '14', title: 'Community collaboration plan',
+        requires: 'A written plan, updated yearly, outlining collaboration with the local early childhood community.',
         code: '23 Ill. Adm. Code 235.20(c)(8)',
-        subs: ['Written plan updated yearly', 'Signed MOU with local Head Start'],
-        evidence: 'Copy of the written plan, copy of the signed MOU, community resource guide and referral list.',
+        subs: ['Written plan updated yearly'],
+        evidence: 'Copy of the written plan, community resource guide and referral list.',
         excelerate: '2A. Family & Community Engagement'
     },
     {
