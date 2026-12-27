@@ -4487,6 +4487,8 @@ const PICC_ITEMS = [
            the panel code remain — PFA Item 8 still uses the panel. The CB2 status pill
            now comes from its evidence lines (evidenceLinesPill). */
         evidenceTypes: ['DCFS License', 'Staff Education Reports'],
+        // Staff education reports are printed from the Gateways Registry.
+        forms: [{ label: 'Gateways Registry', href: 'https://registry.ilgateways.com' }],
         evidence: 'DCFS license, staff education reports.'
     },
     {
@@ -6735,9 +6737,12 @@ function renderPiccItem(item, data) {
     // it and the page 401s to a dead/empty view). The savedLink below is user-supplied
     // and may be cross-origin, so it keeps noopener.
     (item.forms || []).forEach(function (f) {
+        // An outside website (e.g. the Gateways Registry) must keep noopener; only our own pages need the sign-in.
+        var ext = /^https?:\/\//i.test(String(f.href));
         evidence += '<a class="picc-btn picc-btn-primary" href="' + String(f.href).replace(/"/g, '&quot;') + '" '
-            + 'target="_blank" title="Open, edit and sign this evidence form in the app">'
-            + escapeHtml(f.label) + '</a>';
+            + 'target="_blank"' + (ext ? ' rel="noopener noreferrer"' : '') + ' title="'
+            + (ext ? 'Opens in a new tab' : 'Open, edit and sign this evidence form in the app') + '">'
+            + escapeHtml(f.label) + (ext ? ' \u2197' : '') + '</a>';
     });
     (item.docs || []).forEach(function (d) {
         evidence += '<a class="picc-btn" href="' + d.url + '" target="_blank">' + d.label + '</a>';
