@@ -11243,8 +11243,15 @@ ELSE
         if (!staffId) return sendJSON(res, 400, { error: 'Which staff member? (no staffId)' });
         if (!actorMayTouch(actor, staffId)) return sendJSON(res, 403, { error: 'You can only see your own PDR.' });
 
-        const links = runSQLRows(`SELECT RelPath, ISNULL(UploadedDate,'') AS UploadedDate FROM StaffFileLinks
-            WHERE StaffId=${staffId} AND Status='Confirmed' AND RelPath LIKE 'Staff/Staff PDRs/%'`,
+        /* The NEWEST PDR filed for the person. A PDR the person handed in themselves sits as
+           'Pending' until the office confirms it; it is still their newest record, so it is read
+           (and reported as unconfirmed) rather than ignored, which had made a newly handed-in PDR
+           look as if it did not exist. */
+        // A PDR linked from the library carries LinkedDate instead of UploadedDate; either counts as "when filed".
+        const links = runSQLRows(`SELECT RelPath, COALESCE(NULLIF(UploadedDate,''), NULLIF(LinkedDate,''), CONVERT(NVARCHAR(30), CreatedAt, 126), '') AS UploadedDate,
+                   ISNULL(Status,'Confirmed') AS Status
+            FROM StaffFileLinks
+            WHERE StaffId=${staffId} AND ISNULL(Status,'Confirmed') IN ('Confirmed','Pending') AND RelPath LIKE 'Staff/Staff PDRs/%'`,
             staffFileLinksEnsureSQL() + 'GO\n');
         if (!links.ok) return sendJSON(res, 500, { error: 'Could not read the PDR list: ' + links.error });
         const mine = links.rows.slice().sort((a, b) => String(b.UploadedDate).localeCompare(String(a.UploadedDate)));
@@ -11260,7 +11267,10 @@ ELSE
         const printed = (String(ex.text).match(/Printed\s+(\d{1,2}\/\d{1,2}\/\d{4})/i) || [])[1] || '';
         return sendJSON(res, 200, {
             found: true, file: path.basename(mine[0].RelPath), printed: printed,
-            trainings: pdr.trainings.map(t => ({ date: t.date, title: t.title }))
+            uploaded: String(mine[0].UploadedDate || ''), confirmed: String(mine[0].Status) !== 'Pending',
+            // This calendar year's verified training hours (Sections 3-5), for ExceleRate 4C.
+            pdHoursThisYear: pdr.pdHoursThisYear, pdYear: new Date().getFullYear(),
+            trainings: pdr.trainings.map(t => ({ date: t.date, title: t.title, hours: t.hours }))
         });
     }
 

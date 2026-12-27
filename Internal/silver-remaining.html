@@ -32,7 +32,7 @@
 </head>
 <body>
 <div class="sheet">
-    <div class="bar"><a href="/staff/excelerate.html">&larr; ExceleRate Silver</a><button type="button" onclick="window.print()">Print</button></div>
+    <div class="bar"><a href="/staff/excelerate.html">&larr; ExceleRate Silver</a><span><button type="button" onclick="location.reload()" title="Read every person's newest PDR and record again">Refresh</button> <button type="button" onclick="window.print()">Print</button></span></div>
     <h1>🥈 What is left for ExceleRate Silver</h1>
     <div class="sub">Worked out live from the staff, training and classroom records, the same figures as the ExceleRate Silver page. <span id="asOf"></span></div>
     <div id="msg">Reading the records…</div>
@@ -96,13 +96,18 @@ function build() {
         const h = pdHoursCurrent(s);
         const ok = h !== null && h >= PD_HOURS_REQUIRED;
         const txt = h === null ? 'no ' + PD_YEAR + ' hours recorded' : h + ' h' + (ok ? '' : ' \u2014 needs ' + (Math.round((PD_HOURS_REQUIRED - h) * 10) / 10) + ' more');
+        const noPdr = PDRS[s.Id] && PDRS[s.Id].state === 'none';
+        const src = s._pdFrom ? 'from PDR ' + s._pdFrom
+            : h === null ? (noPdr ? 'no PDR filed' : '')
+            : 'from the staff record (' + (noPdr ? 'no PDR filed' : 'PDR could not be read') + ')';
         return '<tr><td style="padding:3px 10px 3px 0;">' + (ok ? '\u2713 ' : '') + esc(s.Name || '') + '</td>'
-            + '<td style="padding:3px 0;' + (ok ? 'color:#166534;' : 'color:#92400e;font-weight:700;') + '">' + esc(txt) + '</td></tr>';
+            + '<td style="padding:3px 10px 3px 0;' + (ok ? 'color:#166534;' : 'color:#92400e;font-weight:700;') + '">' + esc(txt) + '</td>'
+            + '<td style="padding:3px 0;color:#94a3b8;font-size:0.72rem;">' + esc(src) + '</td></tr>';
     }).join('');
     const pdBody = '<p>Every teaching staff member needs ' + PD_HOURS_REQUIRED + ' professional development hours in ' + PD_YEAR + '.</p>'
         + '<p>' + c.met.length + ' of ' + c.staff.length + ' are there.</p>'
         + '<table style="border-collapse:collapse;font-size:0.8rem;margin:4px 0 6px;">' + pdRows + '</table>'
-        + (c.unknown.length ? '<p>Add the missing hours from each person\u2019s PDR.</p>' : '');
+        + (c.unknown.length ? '<p>For anyone with no hours, file their current PDR with <b>Update PDR</b> on their Staff Portal page.</p>' : '');
     items.push(item(c.allMet, '4C  Professional development hours', pdBody));
 
     /* Required trainings, one item per person, from the same list and the same PDR reading as
@@ -122,7 +127,9 @@ function build() {
         const res = list.map(t => ({ t: t, st: silverStatus(t, s, pdr) }));
         const done = res.filter(r => r.st.done), todo = res.filter(r => !r.st.done);
         items.push(item(!todo.length, title,
-            '<p>' + done.length + ' of ' + list.length + ' done.</p>'
+            '<p>' + done.length + ' of ' + list.length + ' done.'
+            + (pdr ? ' <span style="color:#94a3b8;">Read from ' + esc(pdr.file) + (pdr.printed ? ', printed ' + esc(pdr.printed) : '')
+                + (pdr.confirmed === false ? ' (handed in, not yet confirmed by the office)' : '') + '.</span>' : '') + '</p>'
             + (todo.length ? '<p class="need">Still to do: ' + esc(todo.map(r => r.t.std + ' ' + r.t.name).join('; ')) + '.</p>' : '')
             + (st.state === 'none' ? '<p>No PDR filed yet, so only credential-met trainings count. Use <b>Update PDR</b> on ' + esc(first(s)) + '\u2019s Staff Portal page.</p>' : '')));
     });
@@ -149,6 +156,15 @@ function build() {
         + '<br>Counted: ' + b.staff.length + ' teaching staff. Left out of every figure: Clete, and anyone marked inactive.</div>';
     return score + items.join('') + tail;
 }
+
+/* Refresh itself: coming back to this tab (after filing a PDR or applying a report in another
+   one) re-reads everything. Only after the tab was away for a few seconds, so switching past
+   it does not reload it. */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 5000) location.reload();
+});
 
 // Everyone whose trainings are tracked: the counted teaching staff, plus the site program administrator.
 function trainingPeople() {
@@ -178,6 +194,19 @@ async function loadPdrs() {
         if (!staffRecords.length) throw new Error('no staff records came back \u2014 this tab is probably not signed in');
         msg.textContent = 'Reading each person\u2019s PDR\u2026';
         await loadPdrs();
+        /* 4C hours come from each person's NEWEST PDR, read just now, not from the figure last
+           typed onto their staff record. The record figure only changed when someone ran
+           "Update from PDR", so a newly filed PDR (Janell, Keyona) showed "no hours". The record
+           figure is kept only for someone with no readable PDR. In memory only; nothing is saved. */
+        staffRecords.forEach(s => {
+            const p = PDRS[s.Id];
+            if (p && p.state === 'ok' && p.data && p.data.pdHoursThisYear != null
+                && String(p.data.pdYear) === String(new Date().getFullYear())) {
+                s.PdHoursYtd = String(p.data.pdHoursThisYear);
+                s.PdHoursYear = String(p.data.pdYear);
+                s._pdFrom = p.data.file + (p.data.printed ? ', printed ' + p.data.printed : '');
+            }
+        });
         out.innerHTML = build();
         out.style.display = '';
         msg.style.display = 'none';
