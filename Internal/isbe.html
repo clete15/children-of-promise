@@ -1926,7 +1926,9 @@ function setProgramProgram(p) {
        checklist; PFA has its own requirements and no equivalent document (see the comment
        in loadCompliance), so on PFA the suffix comes off instead of mislabelling the view. */
     const piccSuffix = document.getElementById('compliancePiccLabel');
-    if (piccSuffix) piccSuffix.style.display = (p === 'PI') ? '' : 'none';
+    // Both programmes now read "<program> - PICC Compliance" (Dec 2026, on request: the PFA
+    // cards mirror the PI ones, so the two views carry the same name).
+    if (piccSuffix) piccSuffix.style.display = '';
     // The monitors' enrollment spreadsheet is a Prevention Initiative document; PFA has none.
     const piEnrollBtn = document.getElementById('piEnrollBtn');
     if (piEnrollBtn) piEnrollBtn.style.display = (p === 'PI') ? '' : 'none';
@@ -1997,7 +1999,7 @@ function renderActiveView() {
         childFiles.style.display = 'block';
         renderChildFilesGrid(prog);
     } else if (v === 'compliance') {
-        title.textContent = prog + ' Compliance';
+        title.textContent = prog + ' PICC Compliance';
         count.textContent = '';
         compliance.style.display = 'block';
         loadCompliance(prog === 'PFA' ? 'pfaCompliance' : 'piCompliance');
@@ -4593,6 +4595,10 @@ const PICC_ITEMS = [
         requires: 'Center-based staff meet the qualification requirements.',
         subs: ['A. Staff qualifications for center-based classrooms'],
         guidance: 'Judged against TITLE 89: Social Services, and Gateways credential levels.',
+        /* Explicit lines (Dec 2026), labelled as the prose split them before so any file
+           already filed keeps its tag. Upload takes several files at once, e.g. every PI
+           teacher's transcript onto "Transcripts". */
+        evidenceTypes: ['Transcripts', 'Gateways training certificates', 'credential letters'],
         evidence: 'Transcripts, Gateways training certificates, credential letters.'
     },
     {
@@ -4803,6 +4809,9 @@ const PFA_CHECKLIST_ITEMS = [
            instrument names DCFS licensing as an exception to it, and we are
            DCFS-licensed, so a session under 15 is not a finding here. */
         guidance: 'The minimum of 15 applies to the inclusive model, with an exception for DCFS licensing. Children of Promise is DCFS-licensed, so the exception applies.',
+        /* Explicit evidence lines (Dec 2026), as on every PI card: each line uploads its
+           own file and turns blue when it has one. */
+        evidenceTypes: ['Class lists', 'Waiting list or waiting-list process'],
         evidence: 'Class lists, waiting list or a written process for developing one.',
         excelerate: '3B. Group Size and Staff/Child Ratio',
         waitlistLink: true,
@@ -4829,7 +4838,9 @@ const PFA_CHECKLIST_ITEMS = [
            not held here, so this roll-up is a partial answer and the sub-list above
            remains the full one. Named from the sub-item "Proof of family income". */
         childFields: ['ProofOfIncome'],
-        evidence: 'Income proof may be pay stubs (two most recent consecutive), WIC, SNAP, TANF, SSI, CCAP, most recent tax return, W-2, employer letter, Medicaid enrolment, or a signed statement where income is zero.',
+        /* Per-child item, like PI5/PI10: the evidence is each child's file, so no upload
+           lines on the card. (The old prose split into one bogus line per income type.) */
+        guidance: 'Income proof may be pay stubs (two most recent consecutive), WIC, SNAP, TANF, SSI, CCAP, most recent tax return, W-2, employer letter, Medicaid enrolment, or a signed statement where income is zero.',
         /* Item 2 is a per-child file completeness check — the required documents in each
            child's folder. The Child Files grid is where they are checked off / scanned. */
         childDocGrid: 'PFA'
@@ -4855,7 +4866,8 @@ const PFA_CHECKLIST_ITEMS = [
            interview have no roster column on the PFA side, so they are not counted;
            the sub-list stays the complete picture. */
         childFields: ['PermissionSlip', 'ParentInterview', 'BegASQ', 'BegASE'],
-        evidence: 'Screening results per child, copy of the parent interview, copy of the exit interview form, copy of any referral.',
+        // Per-child item (like PI10): evidence is in each child's file, so no upload lines.
+        guidance: 'Evidence: screening results per child, a copy of the parent interview, the exit interview form, and a copy of any referral. The teacher scores the ASQ-3 / ASQ:SE-2 summary; for a PFA child the scored summary alone completes the column.',
         excelerate: '1D. Child Screening',
         forms: [
             { label: 'Exit Interview Form', href: 'pfa-item4-exit-interview.html' }
@@ -4865,6 +4877,7 @@ const PFA_CHECKLIST_ITEMS = [
         num: 'Item5', n: '5', title: 'Research-based screening instrument',
         requires: 'A research-based instrument covering cognitive development, social skills, English proficiency, fine and gross motor skills, vocabulary, visual-motor integration, and language and speech development. It may not be created by the program.',
         code: '23 Ill. Adm. Code 235.20(c)(6)(A-B)',
+        evidenceTypes: ['Blank copy of the developmental screening tool in use'],
         evidence: 'Blank copy of the developmental screening tool in use.',
         excelerate: '1D. Child Screening'
     },
@@ -4876,9 +4889,15 @@ const PFA_CHECKLIST_ITEMS = [
                'Family income 50% below the federal poverty level',
                'Parent or caregiver speaks a language other than English',
                'Screening indicated a developmental delay without a current special education referral'],
+        /* Mirrors PI5: the weighted eligibility form in every child's file is per-child
+           evidence (the same generated PDF the roster's Weighted Eligibility column opens),
+           and the scoring criteria are one document on the card. */
+        childFields: ['WeightedEligibility'],
+        evidenceTypes: ['Weighted eligibility scoring criteria'],
         evidence: 'Scoring criteria, weighted eligibility checklist in each child file, family income documentation where used.',
-        guidance: 'Eligibility criteria may not exclude children who are not toilet trained.',
-        waitlistLink: true
+        guidance: 'Eligibility criteria may not exclude children who are not toilet trained. The weighted eligibility form in each child\u2019s file is the same one the roster\u2019s Weighted Eligibility column opens.',
+        waitlistLink: true,
+        childDocGrid: 'PFA'
     },
     {
         num: 'Item7', n: '7', title: 'Minimum hours and days of instruction',
@@ -4887,6 +4906,8 @@ const PFA_CHECKLIST_ITEMS = [
         subs: ['165 days minimum for student attendance',
                'Family conferences, home visits and professional development do not count as attendance days',
                'Remote learning provided where in-person time falls below the minimum'],
+        // Lines like CB1's program and classroom schedules.
+        evidenceTypes: ['Program calendar', 'PFA daily schedule', 'Remote learning documentation (if any)'],
         evidence: 'Program calendar, daily schedule, documentation of any remote learning activities by date.',
         excelerate: ''
     },
@@ -4896,12 +4917,16 @@ const PFA_CHECKLIST_ITEMS = [
         code: '23 Ill. Adm. Code 235.10(b)',
         evidence: 'Copy of the current licence, or a DCFS letter showing pending approval.',
         guidance: 'This is the item that applies to us where items 3, 17 and 18 do not: it covers childcare centres specifically, not school districts.',
-        licensePanel: true
+        /* As PI CB2 (Dec 2026): one evidence line, the licence itself, instead of the typed
+           licence-details panel — the number and dates are printed on the licence. The
+           label is "DCFS License" so its code matches the tag CB2's file carries. */
+        evidenceTypes: ['DCFS License']
     },
     {
         num: 'Item9', n: '9', title: 'Mission statement developed cooperatively',
         requires: 'A mission statement based on shared beliefs, developed with parents and guardians, families, staff and community representatives, and on display.',
         code: '23 Ill. Adm. Code 235.20(c)(2)(A)',
+        evidenceTypes: ['Mission statement', 'Evidence it is displayed'],
         evidence: 'The mission statement, and evidence it is displayed.',
         /* The mission statement lives on the public site (and the handbook). It is a
            display document, not a form to fill, so the button opens the live page. */
@@ -4918,6 +4943,8 @@ const PFA_CHECKLIST_ITEMS = [
                'Lesson plans reference IELDS benchmarks',
                'Lesson plans are individualised — at least 25% of children per week, and every child within each month',
                'Worksheets are not evident as part of the curriculum'],
+        // Lines like CB3 (lesson plans + the curriculum identification), for the preschool room.
+        evidenceTypes: ['PFA lesson plans', 'Curriculum materials', 'Proof of IELDS alignment'],
         evidence: 'Curriculum materials, proof of IELDS alignment, lesson plans based on assessment data.',
         excelerate: '1B. Curriculum'
     },
@@ -4928,6 +4955,8 @@ const PFA_CHECKLIST_ITEMS = [
         subs: ['Snack offered daily for a half day; a meal for a full day programme',
                'Aligned with USDA Food and Nutrition Guidelines',
                'Parent or guardian is not required to provide or pay for a snack'],
+        // Same lines as PI CB5 (meal counts dropped there on request).
+        evidenceTypes: ['Menus', 'CACFP records'],
         evidence: 'Menus, meal counts, CACFP records, evidence of distributing meals.'
     },
     {
@@ -4945,7 +4974,8 @@ const PFA_CHECKLIST_ITEMS = [
            them, not the quality of the portfolios. (It tracked only two until Oct 2026,
            which left this item structurally short of its own requirement.) */
         childFields: ['FallReport', 'MidYearReport', 'EndYearReport'],
-        evidence: 'Portfolios for all enrolled children, narrative summary reports, documentation reflecting the IELDS.',
+        // Per-child item: the report cards are on each child's file, so no upload lines here.
+        guidance: 'Evidence: portfolios for all enrolled children, narrative summary reports, and documentation reflecting the IELDS. A child enrolled less than 30 days before a report card\u2019s due date is N/A for that report card.',
         excelerate: '1E. Child Assessment'
     },
     {
@@ -4954,6 +4984,20 @@ const PFA_CHECKLIST_ITEMS = [
         code: '23 Ill. Adm. Code 235.30(a)(4) · Public Act 100-0105 · 23 Ill. Adm. Code 235.320',
         subs: ['A. Written transition-to-kindergarten plan, shared with the parent or guardian',
                'B. Written policy prohibiting expulsion and suspension per 235.320(a)'],
+        /* Part B is the SAME written policy as PI CB8 (PA 100-0105 covers PFA and PI alike),
+           so this line opens it and builds its PDF the same way. */
+        evidenceTypes: [
+            'Transition-to-kindergarten plan',
+            { label: 'Suspension and expulsion policy (2026\u201327)',
+              open: { href: '/staff/handouts/CB8-Suspension-Expulsion-Prevention-Policy.html',
+                      pdf: { name: 'Suspension and Expulsion Prevention Policy 2026-27' },
+                      tip: 'Open the written policy (the same one as PI CB8).' } },
+            { label: 'Parent Handbook (\u00a710.5, families notified at enrollment)',
+              code: 'parent-handbook',
+              open: { href: '/pas/parent-handbook-2026.html#suspension-expulsion',
+                      pdf: { name: 'Parent Handbook 2026' },
+                      tip: 'Open the Parent Handbook.' } }
+        ],
         evidence: 'Transition letter to kindergarten, behaviour plan, policy document.',
         excelerate: '2B. Transitions',
         /* The transition-to-kindergarten letter as an in-app form: pick a child, it
@@ -4967,6 +5011,7 @@ const PFA_CHECKLIST_ITEMS = [
         requires: 'A written plan, updated yearly, outlining collaboration with the local early childhood community.',
         code: '23 Ill. Adm. Code 235.20(c)(8)',
         subs: ['Written plan updated yearly'],
+        evidenceTypes: ['Written community collaboration plan', 'Community resource guide and referral list'],
         evidence: 'Copy of the written plan, community resource guide and referral list.',
         excelerate: '2A. Family & Community Engagement'
     },
@@ -4979,6 +5024,9 @@ const PFA_CHECKLIST_ITEMS = [
                'Blended PFA/ECSE classroom teacher holds early childhood special education approval unless itinerant services are provided per the IEP',
                'Childcare centre directors hold a baccalaureate with at least 24 semester hours in child development or ECE, plus a Gateways Level II or III Illinois Director Credential',
                'Written Professional Development Plans for each teacher and paraprofessional'],
+        // Transcripts get their own line (the same label as PI CB6), so each PFA teacher's
+        // transcript can be uploaded straight onto it.
+        evidenceTypes: ['PELs and endorsements (ELIS)', 'Paraprofessional approval', 'Transcripts', 'Credentials', 'Written PD plans'],
         evidence: 'PELs and endorsements in ELIS, paraprofessional approval, transcripts, credentials, and the written PD plans.',
         guidance: 'The PD plans this item asks for are the ones generated by this system, on the staff development page — the same evidence PI9 uses. Director qualifications and staff development here are the same maths as ExceleRate 4A, 4B and 4C on the PAS page.',
         excelerate: '1F. Inclusion of Children with Special Needs; 3A. Program Administration; 4A. Director Qualifications; 4B. Staff Qualifications; 4C. Staff Development',
@@ -4995,6 +5043,7 @@ const PFA_CHECKLIST_ITEMS = [
         subs: ['Opportunities for family education and involvement are provided and documented',
                'Ongoing two-way communication with the parent or guardian',
                'No fees charged for field trips or registration, and families are not required to buy supplies'],
+        evidenceTypes: ['Agendas', 'Sign-in sheets', 'Newsletters', 'Two-way communication'],
         evidence: 'Agendas, sign-in sheets, newsletters, evidence of two-way communication.',
         excelerate: '2A. Family & Community Engagement'
     },
@@ -5018,6 +5067,7 @@ const PFA_CHECKLIST_ITEMS = [
         code: '23 Ill. Adm. Code 235.20(c)(10)(17), 235.70(b)(1-4), 235.Appendix B Program Goal III',
         subs: ['Annual program assessment informs staff development plans and the CQIP',
                'Written continuous quality improvement plan, updated yearly, on file'],
+        evidenceTypes: ['Annual program assessment', 'CQIP'],
         evidence: 'Copy of the annual CQIP. A current updated ISBE Continuous Quality Program Improvement Plan is acceptable.',
         excelerate: '3A. Program Administration; 3C. Continuous Quality Improvement'
     },
@@ -5029,6 +5079,7 @@ const PFA_CHECKLIST_ITEMS = [
                'Staff attend and participate in IEP meetings',
                'Staff take part in professional development on serving children with IEPs in the regular classroom',
                'Special education supports are provided in the PFA classroom and embedded into daily routines'],
+        evidenceTypes: ['Supplementary aids and strategies', 'IEP meeting participation', 'IEP-related professional development'],
         evidence: 'Examples of supplementary aids and strategies, description of IEP meeting participation, related professional development records.'
     }
 ];
@@ -5674,7 +5725,7 @@ function evidenceListHtml(item, program) {
              something filed -> a "+" down on the last file's row, beside Update, Rename
                                 and x, so everything you can do to this line's files is in
                                 one place instead of split across two rows. */
-        var upInput = '<input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
+        var upInput = '<input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.doc,.xls,.txt" '
             + 'onchange="uploadEvidenceType(\'' + item.num + '\',\'' + t.code + '\',\'' + program + '\',this)">';
         var up = on ? ''
             : '<label class="picc-ev-up" title="Upload a file for: ' + escapeHtml(t.label) + '">'
@@ -5838,9 +5889,21 @@ async function fileUnderType(num, rel, name, sel) {
    files it into the item's folder when one exists, else loose in the living visit
    folder, tagging the filename with the item prefix AND the "[code]" so both the
    item and the evidence type are recoverable by the indexer and by evidenceTypeOnFile. */
+/* Several files may be chosen at once (e.g. every PFA teacher's transcript onto one line);
+   they are filed one after another, each tagged to the line. */
 function uploadEvidenceType(num, code, program, input) {
-    var file = input.files && input.files[0];
-    if (!file) return;
+    var list = Array.prototype.slice.call((input && input.files) || []);
+    if (!list.length) return;
+    (async function () {
+        for (var i = 0; i < list.length; i++) {
+            try { await uploadEvidenceFile(num, code, program, list[i], list.length > 1 ? (i + 1) + ' of ' + list.length + ': ' : ''); }
+            catch (e) { /* reported on the line by uploadEvidenceFile */ }
+        }
+        input.value = '';
+    })();
+}
+function uploadEvidenceFile(num, code, program, file, countPrefix) {
+    countPrefix = countPrefix || '';
     /* Report on the ROW that was clicked. The only status line used to be a small span at
        the very foot of the card — on CB2 that is below the whole licence panel, nowhere
        near the Upload button — so a working upload looked like nothing had happened.
@@ -5869,13 +5932,13 @@ function uploadEvidenceType(num, code, program, input) {
             }, 4000);
         }
     };
-    say('Uploading ' + file.name + '\u2026');
+    say(countPrefix + 'Uploading ' + file.name + '\u2026');
     var fd = new FormData();
     fd.append('file', file);
     var qs = 'item=' + encodeURIComponent(num)
         + '&type=' + encodeURIComponent(code)
         + '&program=' + encodeURIComponent(program || 'PI');
-    fetch('/api/picc-evidence-upload?' + qs, {
+    return fetch('/api/picc-evidence-upload?' + qs, {
         method: 'POST',
         headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {},
         body: fd
@@ -5898,8 +5961,7 @@ function uploadEvidenceType(num, code, program, input) {
             say((res.j && res.j.error) || ('Upload failed (HTTP ' + res.status + ')'), '#b91c1c');
             return;
         }
-        say('\u2713 Filed as ' + res.j.name, '#166534');
-        input.value = '';
+        say('\u2713 ' + countPrefix + 'Filed as ' + res.j.name, '#166534');
         /* The Staff Education Reports line is the Gateways "Staff Education and Credentials"
            report, which is also what updates each person's credentials (ExceleRate Silver
            Standard 4 reads them). So offer to read it now. It only PREVIEWS: nothing on a staff
@@ -5925,7 +5987,9 @@ function uploadEvidenceType(num, code, program, input) {
    __pdfError; the capture waits for that, so a half-drawn page is never filed. */
 var HTML2PDF_SRC = '/staff/vendor/html2pdf.bundle.min.js';
 function evidenceTypeByCode(num, code) {
-    var item = (typeof PICC_ITEMS !== 'undefined' ? PICC_ITEMS : []).find(function (i) { return i.num === num; });
+    var all = (typeof PICC_ITEMS !== 'undefined' ? PICC_ITEMS : [])
+        .concat(typeof PFA_CHECKLIST_ITEMS !== 'undefined' ? PFA_CHECKLIST_ITEMS : []);
+    var item = all.find(function (i) { return i.num === num; });
     return item ? evidenceTypesFor(item).find(function (t) { return t.code === code; }) : null;
 }
 function frameWait(win, ms) {
@@ -6986,6 +7050,9 @@ function renderPfaChecklistSection(data) {
         // Same jump links as the PICC side, so a PFA item backed by roster columns
         // gets you to the column rather than leaving you to find it.
         actions += childFieldJumps(item);
+        if (item.waitlistLink && !(item.forms || []).some(function (f) { return /waitinglist/.test(f.href); })) {
+            actions += '<a class="picc-btn picc-btn-jump" href="waitinglist.html">Waiting list</a>';
+        }
 
         return '<div class="picc-item">'
             + '<div class="picc-item-top">'
@@ -7012,12 +7079,11 @@ function renderPfaChecklistSection(data) {
             + (item.na ? '' : piccDocsHtml(item.num, item))
             + (actions ? '<div class="picc-actions">' + actions + '</div>' : '')
             + (item.na ? '' : '<div class="picc-controls">'
-                // Manual controls (Evidence-assembled checkbox, date, monitor notes) all
-                // removed on request. The save* handlers and stored values remain so no
-                // data is lost. The current-form link is kept — it drives the "Open
-                // current form" button — as is the upload status span.
-                + '<input type="url" class="picc-link-input" placeholder="Link to the current form for this item" value="'
-                + savedLink.replace(/"/g, '&quot;') + '" onchange="saveComplianceLink(\'' + key + '\',this.value)">'
+                /* Manual controls removed, as on the PI cards (Dec 2026): the "Link to the
+                   current form" box went too, so a PFA card is just its heading,
+                   requirements and evidence. A link saved earlier still shows as the
+                   "Open current form" button above; nothing stored was deleted. Only the
+                   upload status span is kept. */
                 + '<span id="up_' + item.num + '" style="flex-basis:100%;font-size:0.72rem;margin-top:6px;"></span>'
                 + '</div>')
             + '</div>';
@@ -7025,7 +7091,7 @@ function renderPfaChecklistSection(data) {
 
     return '<div class="picc-head">'
         + '<div>'
-        + '<div class="picc-head-title">FY26 Preschool for All Compliance Checklist</div>'
+        + '<div class="picc-head-title">PFA PICC Compliance \u2014 FY26 Preschool for All Compliance Checklist</div>'
         + '<div class="picc-head-sub">Items 1&ndash;20 are what we are responsible for. '
         + (PFA_CHECKLIST_ITEMS.length - applicable.length) + ' of those apply only to programs run by a school '
         + 'district (3, 17, 18), so ' + applicable.length + ' apply to a DCFS-licensed childcare centre. '
