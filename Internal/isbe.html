@@ -4570,6 +4570,7 @@ const PICC_ITEMS = [
             { label: 'CB4 \u2013 PI Classroom Rosters, Staffing and DCFS Ratios',
               code: 'cb4-rosters-staffing-ratios',
               open: { href: '/staff/cb4-ratios-live.html',
+                      pdf: { name: 'PI Classroom Rosters, Staffing and DCFS Ratios', before: ['.rooms-h2', '.room + .room'] },
                       tip: 'Open the live page built from the rooms, the PI rosters and this week\u2019s Staff Scheduler. Print / Save as PDF there, then Upload the PDF here.' } }],
         evidence: 'Classroom rosters, staffing schedules, DCFS ratio documentation.'
     },
@@ -4623,13 +4624,16 @@ const PICC_ITEMS = [
         evidenceTypes: [
             { label: 'Policies and procedures manual (Employee Handbook \u00a714.4.1)',
               open: { href: '/pas/employee-handbook-2026.html#suspension-expulsion',
+                      pdf: { name: 'Employee Handbook 2026' },
                       tip: 'Open the Employee Handbook. Print / Save as PDF there, then Upload the PDF here.' } },
             { label: 'Suspension and expulsion policy (2026\u201327)',
               open: { href: '/staff/handouts/CB8-Suspension-Expulsion-Prevention-Policy.html',
+                      pdf: { name: 'Suspension and Expulsion Prevention Policy 2026-27' },
                       tip: 'Open the written policy. Print / Save as PDF there, then Upload the PDF here.' } },
             { label: 'Parent Handbook (\u00a710.5, families notified at enrollment)',
               code: 'parent-handbook',
               open: { href: '/pas/parent-handbook-2026.html#suspension-expulsion',
+                      pdf: { name: 'Parent Handbook 2026' },
                       tip: 'Open the Parent Handbook. Print / Save as PDF there, then Upload the PDF here.' } }
         ],
         evidence: 'Policies and procedures manual, suspension and expulsion policy.'
@@ -5681,6 +5685,15 @@ function evidenceListHtml(item, program) {
         var src = (t.open && /^\/(staff|pas)\//.test(String(t.open.href || '')))
             ? '<a class="picc-ev-up picc-ev-open" href="' + escapeHtml(t.open.href) + '" target="_blank" '
               + 'title="' + escapeHtml(t.open.tip || 'Open') + '">Open</a>'
+              /* One step instead of three (Open, Save as PDF, Upload): builds the PDF from the
+                 same page and files it on this line, replacing the copy already there. */
+              + (t.open.pdf
+                  ? ' <button type="button" class="picc-ev-up" id="evpdf_' + item.num + '_' + t.code + '" '
+                    + 'title="' + escapeHtml(on ? 'Rebuild the PDF from the page as it is now and replace the copy on file (the old one moves to _Archive)'
+                                               : 'Build a PDF of the page and file it on this line') + '" '
+                    + 'onclick="updatePdfFromPage(\'' + item.num + '\',\'' + t.code + '\',\'' + program + '\')">'
+                    + (on ? 'Update PDF' : 'Save PDF') + '</button>'
+                  : '')
             : '';
         return '<li class="picc-ev-row' + (on ? ' on' : '') + '">'
             + '<span class="picc-ev-tick">' + tickChar + '</span>'
@@ -5894,6 +5907,115 @@ function uploadEvidenceType(num, code, program, input) {
         docIndex = null;
         loadDocIndex(program === 'PFA' ? 'PFA' : 'PI');
       }).catch(function () { say('Upload failed \u2014 no connection to the server', '#b91c1c'); });
+}
+
+/* ── "Update PDF": build a line's PDF from its own page and file it, in one step ──────────
+   For an evidence line whose `open` page has a `pdf` spec (CB4's live ratios page, CB8's
+   policy and handbooks). The page is loaded in a hidden same-origin frame (so it is signed
+   in as this tab), the PDF is made INSIDE that frame with html2pdf (so the page keeps its
+   own styles), and then:
+     - a file already on the line  -> /api/doc-replace: saved first, old copy to _Archive;
+     - nothing on the line yet     -> /api/picc-evidence-upload, tagged to the line.
+   A page that loads its data (CB4) sets window.__pdfPending and then __pdfReady or
+   __pdfError; the capture waits for that, so a half-drawn page is never filed. */
+var HTML2PDF_SRC = '/staff/vendor/html2pdf.bundle.min.js';
+function evidenceTypeByCode(num, code) {
+    var item = (typeof PICC_ITEMS !== 'undefined' ? PICC_ITEMS : []).find(function (i) { return i.num === num; });
+    return item ? evidenceTypesFor(item).find(function (t) { return t.code === code; }) : null;
+}
+function frameWait(win, ms) {
+    var until = Date.now() + ms;
+    return new Promise(function (resolve, reject) {
+        (function tick() {
+            if (win.__pdfError) return reject(new Error(win.__pdfError));
+            if (!win.__pdfPending || win.__pdfReady) return resolve();
+            if (Date.now() > until) return reject(new Error('the page took too long to load its records'));
+            setTimeout(tick, 250);
+        })();
+    });
+}
+async function buildPdfFromPage(href, pdf) {
+    var frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = 'position:fixed;left:-12000px;top:0;width:900px;height:1200px;border:0;';
+    document.body.appendChild(frame);
+    try {
+        await new Promise(function (resolve, reject) {
+            frame.onload = resolve; frame.onerror = function () { reject(new Error('the page did not open')); };
+            frame.src = href;
+        });
+        var win = frame.contentWindow, doc = frame.contentDocument;
+        await frameWait(win, 60000);
+        await new Promise(function (resolve, reject) {
+            var s = doc.createElement('script');
+            s.src = HTML2PDF_SRC; s.onload = resolve;
+            s.onerror = function () { reject(new Error('the PDF maker could not be loaded')); };
+            doc.head.appendChild(s);
+        });
+        await new Promise(function (r) { setTimeout(r, 300); });   // fonts and layout settle
+        var el = doc.querySelector('.sheet') || doc.body;
+        var skip = function (n) {
+            return !!(n && n.classList && (n.classList.contains('noprint') || n.classList.contains('no-print')));
+        };
+        /* The options are rebuilt INSIDE the frame (win.JSON): html2pdf checks its arrays with
+           instanceof Array, and an array made in this window is not an Array of the frame's. */
+        var opts = win.JSON.parse(JSON.stringify({
+            margin: [0.4, 0.4, 0.4, 0.4],
+            image: { type: 'jpeg', quality: 0.92 },
+            html2canvas: { scale: 1.6, useCORS: true, windowWidth: 900 },
+            jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' },
+            pagebreak: { mode: ['avoid-all', 'css', 'legacy'], before: pdf.before || [], avoid: ['table', 'tr', 'h2', 'h3', '.room'] }
+        }));
+        opts.html2canvas.ignoreElements = skip;
+        var blob = await win.html2pdf().set(opts).from(el).outputPdf('blob');
+        // Re-wrap in this window so the upload code gets a Blob of its own realm.
+        return new Blob([await blob.arrayBuffer()], { type: 'application/pdf' });
+    } finally {
+        frame.remove();
+    }
+}
+async function updatePdfFromPage(num, code, program) {
+    var t = evidenceTypeByCode(num, code);
+    if (!t || !t.open || !t.open.pdf) return;
+    var key = num + '|' + code;
+    var btn = document.getElementById('evpdf_' + num + '_' + code);
+    var say = function (text, colour) {
+        evidenceMsgs[key] = { text: text, colour: colour || '#6b7280' };
+        var el = document.getElementById('evmsg_' + num + '_' + code);
+        if (el) { el.textContent = text; el.style.color = colour || '#6b7280'; }
+    };
+    if (btn) btn.disabled = true;
+    say('Building the PDF from the page\u2026 (this can take a few seconds)');
+    try {
+        var blob = await buildPdfFromPage(t.open.href.split('#')[0], t.open.pdf);
+        var stamp = new Date().toISOString().slice(0, 10);
+        var file = new File([blob], t.open.pdf.name + ' ' + stamp + '.pdf', { type: 'application/pdf' });
+        // The newest file already on this line, if any, is the one replaced.
+        var found = piccItemDocs(num);
+        var tag = evidenceTypeTag(code).toLowerCase();
+        var mine = ((found && found.files) || []).filter(function (f) { return String(f.name || '').toLowerCase().indexOf(tag) !== -1; });
+        var fd = new FormData();
+        fd.append('file', file, file.name);
+        var url = mine.length
+            ? '/api/doc-replace?path=' + encodeURIComponent(mine[mine.length - 1].rel)
+            : '/api/picc-evidence-upload?item=' + encodeURIComponent(num) + '&type=' + encodeURIComponent(code)
+              + '&program=' + encodeURIComponent(program || 'PI');
+        say(mine.length ? 'Replacing the PDF on file\u2026' : 'Filing the PDF\u2026');
+        var r = await fetch(url, { method: 'POST', headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {}, body: fd });
+        var txt = await r.text(), j = null;
+        try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = null; }
+        if (r.status === 401) throw new Error('your sign-in has expired \u2014 sign in again and retry');
+        if (!r.ok || !j || !j.success) throw new Error((j && j.error) || ('HTTP ' + r.status));
+        say('\u2713 ' + (mine.length ? 'Updated' : 'Saved') + ' \u2014 "' + j.name + '"' + (mine.length ? '. The old copy is in _Archive.' : '.'), '#166534');
+        setTimeout(function () { if (evidenceMsgs[key] && /^\u2713/.test(evidenceMsgs[key].text)) delete evidenceMsgs[key]; }, 4000);
+        docIndexState = 'idle';
+        docIndex = null;
+        loadDocIndex(program === 'PFA' ? 'PFA' : 'PI');
+    } catch (e) {
+        say('Could not make the PDF: ' + (e.message || e) + '. Nothing on file was changed.', '#b91c1c');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 /* ── Credential update from the Staff Education Reports upload (PI CB2) ─────────────────

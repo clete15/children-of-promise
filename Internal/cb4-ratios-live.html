@@ -157,6 +157,9 @@ async function getJson(url) {
    by ';' so the value stays far under the 256-character text-read limit), and they win over
    the scheduler for that person and day. A blank day falls back to the scheduler; "off" means
    not in the room. Cells that came from here are marked "PI hours" on the printout. */
+/* "Update PDF" on the CB4 card opens this page in a hidden frame and waits for these
+   before capturing it: pending until the records are drawn, then ready (or an error). */
+window.__pdfPending = true;
 const PI_KEY = id => 'cb4hours.' + id;
 let piHours = {};            // StaffId -> [Mon..Fri] strings
 let piHoursState = 'loading'; // 'ready' | 'failed'
@@ -231,10 +234,12 @@ function toggleEdit() {
         DATA = { today, wk, rooms, kids, staff, week, def };
         document.getElementById('editBtn').hidden = piHoursState !== 'ready';
         render();
+        window.__pdfReady = true;
     } catch (err) {
         // Say so plainly; an empty page would read as "no children, no staff".
         msg.style.color = '#b91c1c'; msg.style.fontWeight = '700';
         msg.textContent = 'Could not read the records (' + (err.message || err) + '). Sign in at /me and reload.';
+        window.__pdfError = err.message || String(err);
     }
 })();
 
