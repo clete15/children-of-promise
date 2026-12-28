@@ -313,7 +313,7 @@ function asOfSorted() {
     const order = {};
     rosterRooms().forEach((r, i) => { order[String(r.RoomNumber)] = i; });
     return asOfKids.slice().sort((a, b) =>
-        ((order[String(a.RoomNumber)] ?? 999) - (order[String(b.RoomNumber)] ?? 999)) || sortByName(a, b));
+        ((order[String(a.RoomNumber)] ?? 999) - (order[String(b.RoomNumber)] ?? 999)) || sortByAge(a, b));
 }
 const DAY_KEYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
@@ -368,7 +368,7 @@ function printAsOf() {
 // Read-only table for one room on the as-of date.
 function renderAsOfRoom(rn, cr) {
     const grid = document.getElementById('rosterStudentGrid');
-    const kids = asOfKids.filter(k => String(k.RoomNumber) === String(rn)).sort(sortByName);
+    const kids = asOfKids.filter(k => String(k.RoomNumber) === String(rn)).sort(sortByAge);
     if (!kids.length) {
         grid.innerHTML = '<div class="rr-empty">No children were enrolled in this room on ' + escHtml(fmtDate(asOfDate)) + '.</div>';
         return;
@@ -478,6 +478,15 @@ function localDay(v) {
     const d = new Date(v);
     return isNaN(d) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
+/* Youngest to oldest: the LATER birth date first. No birth date sorts last; equal birth
+   dates fall back to name. Used by every roster list on this page (the room table, the
+   as-of table, its print and CSV, and the PI / PFA panel). */
+function sortByAge(a, b) {
+    const da = localDay(a.Birth_date), db = localDay(b.Birth_date);
+    const ta = da ? da.getTime() : -Infinity, tb = db ? db.getTime() : -Infinity;
+    if (ta !== tb) return tb - ta;
+    return sortByName(a, b);
+}
 // Age on `on` as "2y 3m" (under 1: "7m 12d"), plus whole months for sorting.
 function ageParts(birth, on) {
     const bd = localDay(birth);
@@ -500,11 +509,7 @@ function renderProgramPanel() {
     const kids = rosterSource()
         .filter(s => isTruthy(s.Active) && childProgram(s) === programView)
         .map(s => ({ s, age: ageParts(s.Birth_date, on) }))
-        .sort((a, b) => {
-            const am = a.age ? a.age.months : Infinity, bm = b.age ? b.age.months : Infinity;
-            if (am !== bm) return am - bm;                       // youngest first; no birth date last
-            return sortByName(a.s, b.s);
-        });
+        .sort((a, b) => sortByAge(a.s, b.s));
     document.getElementById('progPanelSub').textContent = kids.length + ' enrolled ' + programView
         + (kids.length === 1 ? ' child' : ' children') + ', youngest first'
         + (asOfDate ? ' \u00b7 as of ' + fmtDate(asOfDate) : '');
@@ -541,7 +546,7 @@ function renderRosterRoom() {
     const activeOnly = document.getElementById('rosterActiveOnly')?.checked !== false;
     rosterStudents = students
         .filter(s => String(s.RoomNumber) === String(rn) && (!activeOnly || isTruthy(s.Active)))
-        .sort(sortByName);
+        .sort(sortByAge);   // youngest to oldest
 
     const grid = document.getElementById('rosterStudentGrid');
     if (!rosterStudents.length) {
