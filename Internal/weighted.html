@@ -87,6 +87,8 @@
             <span class="we-count" id="weCount" aria-live="polite"></span>
             <button type="button" class="we-filter" id="weCreateBtn" hidden
                     title="Create a Weighted Eligibility form for every active child who has none, in every program. Children who already have one are left as they are.">Create missing forms</button>
+            <button type="button" class="we-filter" id="weRebuildAllBtn" hidden
+                    title="Rebuild the form of every child whose records now support MORE points than the filed form (the green numbers), in every program. Old forms are archived, not deleted. Children whose records would score the same or less are not touched.">Rebuild all</button>
             <span id="weCreateMsg" class="we-count" style="margin-left:0;" aria-live="polite"></span>
         </div>
         <div class="we-body" id="weBody"><div class="we-msg">Loading…</div></div>
@@ -284,6 +286,50 @@ document.getElementById('weCreateBtn').addEventListener('click', async () => {
     } finally { btn.disabled = false; }
 });
 
+/* "Rebuild all": every active child, in any program, whose records support MORE points
+   than the filed form — exactly the children that show a green number and a Rebuild form
+   button. Same per-child rebuild the row button uses (old form archived, not deleted),
+   one at a time, then the list reloads. A child whose records would score the same or
+   less is never included, for the same reason the row button is not offered there. */
+function rebuildableIds() {
+    return students.filter(s => isTruthy(s.Active) && !isSchoolAge(s)).filter(s => {
+        const sc = weScores[String(s.Id)];
+        return sc && sc.formOnFile && sc.recordsPoints != null && (sc.points == null || sc.recordsPoints > sc.points);
+    }).map(s => String(s.Id));
+}
+function updateRebuildAllButton() {
+    const n = rebuildableIds().length;
+    const btn = document.getElementById('weRebuildAllBtn');
+    btn.hidden = !n;
+    btn.textContent = 'Rebuild all (' + n + ')';
+}
+document.getElementById('weRebuildAllBtn').addEventListener('click', async () => {
+    const ids = rebuildableIds();
+    if (!ids.length) return;
+    const btn = document.getElementById('weRebuildAllBtn'), msg = document.getElementById('weCreateMsg');
+    if (!confirm('Rebuild ' + ids.length + ' Weighted Eligibility form' + (ids.length === 1 ? '' : 's') + ' from today\u2019s records?\n\n'
+        + 'Only children whose records now support MORE points than their filed form (the green numbers). '
+        + 'Each old form is moved to the child\u2019s archive, not deleted.')) return;
+    btn.disabled = true;
+    let done = 0;
+    const failed = [];
+    for (const id of ids) {
+        msg.textContent = 'Rebuilding ' + (done + failed.length + 1) + ' of ' + ids.length + '\u2026';
+        try {
+            const res = await apiFetch('/api/weighted-eligibility/' + encodeURIComponent(id) + '?rebuild=1', { method: 'POST' });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
+            done++;
+        } catch (e) {
+            const s = students.find(x => String(x.Id) === id);
+            failed.push((s ? s.First_Name + ' ' + s.Last_Name : 'child ' + id) + ' (' + (e.message || e) + ')');
+        }
+    }
+    await init();
+    msg.textContent = '\u2713 ' + done + ' rebuilt' + (failed.length ? '. Could not rebuild: ' + failed.join('; ') : '.');
+    btn.disabled = false;
+});
+
 async function init() {
     /* No sign-in in this tab (a bookmark, or a link opened in a new tab: the session
        lives in the tab that signed in) - go through /me like the other staff pages,
@@ -309,7 +355,7 @@ async function init() {
         // Rebuild and the catch-up are centre-admin only on the server; offer them only to admins.
         weIsAdmin = !!(who.admin || who.director);
         render();
-        if (weIsAdmin) updateCreateButton();
+        if (weIsAdmin) { updateCreateButton(); updateRebuildAllButton(); }
     } catch (e) {
         document.getElementById('weBody').innerHTML = '<div class="we-msg err">Could not load the scores: ' + weEsc(e.message || e)
             + '. Nothing is missing; the page could not read them.</div>';
