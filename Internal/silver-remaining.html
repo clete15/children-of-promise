@@ -44,7 +44,7 @@
 </head>
 <body>
 <div class="sheet">
-    <div class="bar"><a href="/staff/excelerate.html">&larr; ExceleRate Silver</a><span><button type="button" onclick="location.reload()" title="Read every person's newest PDR and record again">Refresh</button> <button type="button" onclick="window.print()">Print</button></span></div>
+    <div class="bar noprint"><a href="/staff/excelerate.html">&larr; ExceleRate Silver</a><span><button type="button" onclick="location.reload()" title="Read every person's newest PDR and record again">Refresh</button> <button type="button" onclick="window.print()">Print</button></span></div>
     <h1>🥈 What is left for ExceleRate Silver</h1>
     <div class="sub">Worked out live from the staff, training and classroom records, the same figures as the ExceleRate Silver page. <span id="asOf"></span></div>
     <div id="msg">Reading the records…</div>
@@ -211,6 +211,8 @@ async function loadPdrs() {
     }));
 }
 
+/* "Update PDF" on the CB2 card captures this page in a hidden frame; it waits for these. */
+window.__pdfPending = true;
 (async function () {
     const msg = document.getElementById('msg'), out = document.getElementById('out');
     try {
@@ -235,11 +237,13 @@ async function loadPdrs() {
         out.style.display = '';
         msg.style.display = 'none';
         document.getElementById('asOf').textContent = 'As of ' + new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) + '.';
+        window.__pdfReady = true;
     } catch (err) {
         // Say so, rather than showing an empty list that would read as "nothing left to do".
         msg.style.color = '#b91c1c';
         msg.style.fontWeight = '700';
         msg.textContent = 'Could not read the records (' + (err.message || err) + '). Sign in at /me and reload.';
+        window.__pdfError = err.message || String(err);
     }
 })();
 </script>

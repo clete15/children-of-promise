@@ -4522,7 +4522,8 @@ const PICC_ITEMS = [
         evidenceTypes: ['DCFS License', 'Staff Education Reports',
             { label: 'ExceleRate Silver',
               open: { href: '/staff/silver-remaining.html',
-                      tip: 'Open the live ExceleRate Silver checklist (Standard 4, training, self-assessments). Print / Save as PDF there, then Upload the PDF here.' } }],
+                      pdf: { name: 'ExceleRate Silver - What is left' },
+                      tip: 'Open the live ExceleRate Silver checklist (Standard 4, training, self-assessments).' } }],
         // Staff education reports are printed from the Gateways Registry.
         forms: [{ label: 'Gateways Registry', href: 'https://registry.ilgateways.com' }],
         evidence: 'DCFS license, staff education reports.'
@@ -4552,7 +4553,11 @@ const PICC_ITEMS = [
               source: { href: '/staff/handouts/CB3A-Curriculum-Identification.html',
                         label: 'Open handout',
                         title: 'CB3.A \u2013 Curriculum Identification',
-                        tip: 'The CB3.A curriculum identification sheet. Fill in the three blanks on screen, print it to PDF, then Upload it on this line.' } }
+                        tip: 'The CB3.A curriculum identification sheet. Fill in the three blanks on screen, print it to PDF, then Upload it on this line.' },
+              // Open + Save/Update PDF on the line, like CB2, CB4 and CB8.
+              open: { href: '/staff/handouts/CB3A-Curriculum-Identification.html',
+                      pdf: { name: 'CB3.A - Curriculum and Assessment Identification' },
+                      tip: 'Open the CB3.A curriculum identification sheet' } }
         ],
         evidence: 'Infant/toddler, toddler and 2s lesson plans, the PI lesson plan with family involvement pictures, and the curriculum identification.'
     },
