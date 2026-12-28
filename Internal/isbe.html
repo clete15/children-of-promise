@@ -4571,8 +4571,23 @@ const PICC_ITEMS = [
     },
     {
         num: 'CB8', title: 'Center-based policies and procedures',
-        requires: 'Written policies and procedures covering the center-based program, including preventing suspensions and expulsions.',
-        subs: ['A. Evidence the program has developed the required policies and procedures'],
+        /* FY2027 PICC (Internal/documents/FY27-PI-PICC-Checklist-EXTRACTED-TEXT.txt, p.30), PIM
+           pp. 10, 13, 19, 25, 31-40, 45-48, 52, 56, 62. The monitor accepts EITHER a Policies and
+           Procedures Manual OR an Employee Handbook carrying the written suspension/expulsion
+           policy and procedures for staff. The law behind it is PA 100-0105 (no expulsion of
+           children 0-5 for behaviour in ECBG-funded programs) and 23 Ill. Adm. Code 2050
+           Subpart D (2050.320 Behavior Support Plans, 2050.330 Program Transition Plans).
+           Line labels are unchanged so files already filed keep their [code] tags. */
+        requires: 'The program has developed written policies to guide staff on preventing suspensions and expulsions (FY2027 PICC CB8).',
+        subs: ['A. Evidence the program has developed written policies that guide staff regarding expulsion and suspension. '
+             + 'Accepted documentation: written expulsion and suspension policies and procedures for staff in a Policies and Procedures Manual, '
+             + 'or in an Employee Handbook, or other (described in the notes).'],
+        guidance: 'For 2026\u201327 the policy must match PA 100-0105 and 23 Ill. Adm. Code 2050 Subpart D: a child under 6 is never expelled or '
+            + 'suspended for behavior. Staff document the behavior, work with the family and use community resources (for example the '
+            + 'Infant/Early Childhood Mental Health Consultation line) through a written Behavior Support Plan. Only if that fails, a '
+            + 'Program Transition Plan moves the child to a more suitable setting, agreed with the family, and is reported to the State. '
+            + 'Our Parent Handbook \u00a710.5 still says a child "may be discharged at the Director\u2019s discretion" and the Employee Handbook '
+            + 'has no section on it, so both need updating before the visit.',
         evidence: 'Policies and procedures manual, suspension and expulsion policy.'
     },
     {
