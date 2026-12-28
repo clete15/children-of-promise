@@ -4582,12 +4582,24 @@ const PICC_ITEMS = [
         subs: ['A. Evidence the program has developed written policies that guide staff regarding expulsion and suspension. '
              + 'Accepted documentation: written expulsion and suspension policies and procedures for staff in a Policies and Procedures Manual, '
              + 'or in an Employee Handbook, or other (described in the notes).'],
-        guidance: 'For 2026\u201327 the policy must match PA 100-0105 and 23 Ill. Adm. Code 2050 Subpart D: a child under 6 is never expelled or '
-            + 'suspended for behavior. Staff document the behavior, work with the family and use community resources (for example the '
-            + 'Infant/Early Childhood Mental Health Consultation line) through a written Behavior Support Plan. Only if that fails, a '
-            + 'Program Transition Plan moves the child to a more suitable setting, agreed with the family, and is reported to the State. '
-            + 'Our Parent Handbook \u00a710.5 still says a child "may be discharged at the Director\u2019s discretion" and the Employee Handbook '
-            + 'has no section on it, so both need updating before the visit.',
+        guidance: 'For 2026\u201327 the policy must match PA 100-0105 and 23 Ill. Adm. Code 2050 Subpart D: no child is expelled for behavior, '
+            + 'and suspension is not used as a consequence. Staff document the behavior, work with the family and use community resources (for example '
+            + 'an infant and early childhood mental health consultant) through a written Behavior Support Plan on the ISBE template. Only if '
+            + 'that fails, a Program Transition Plan on the ISBE template moves the child to a more suitable setting, planned with the family; '
+            + 'PI-funded children\u2019s plans are entered in ISBE SIS. We have no separate Policies and Procedures Manual: the written policy is '
+            + 'the CB8 Suspension and Expulsion Prevention Policy (Open handout on the second line), summarized in Employee Handbook \u00a714.4.1 '
+            + 'and Parent Handbook \u00a7\u00a710.4\u201310.5. File the signed policy on "suspension and expulsion policy" and the Employee Handbook '
+            + 'on "Policies and procedures manual". A child\u2019s own Behavior Support Plan belongs in Child Files, not here.',
+        /* Same two labels as before (so filed files keep their [code] tags); the second line
+           now offers the policy handout, like CB3's Curriculum Identification line. */
+        evidenceTypes: [
+            'Policies and procedures manual',
+            { label: 'suspension and expulsion policy',
+              source: { href: '/staff/handouts/CB8-Suspension-Expulsion-Prevention-Policy.html',
+                        label: 'Open handout',
+                        title: 'CB8 \u2013 Suspension and Expulsion Prevention Policy 2026\u201327',
+                        tip: 'The written 2026\u201327 policy. Sign it on screen, print it to PDF, then Upload it on this line.' } }
+        ],
         evidence: 'Policies and procedures manual, suspension and expulsion policy.'
     },
     {
