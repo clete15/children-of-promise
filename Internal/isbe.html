@@ -4597,31 +4597,24 @@ const PICC_ITEMS = [
             + 'that fails, a Program Transition Plan on the ISBE template moves the child to a more suitable setting, planned with the family; '
             + 'PI-funded children\u2019s plans are entered in ISBE SIS. We have no separate Policies and Procedures Manual: the written policy is '
             + 'the CB8 Suspension and Expulsion Prevention Policy, summarized in Employee Handbook \u00a714.4.1 (staff) and Parent Handbook '
-            + '\u00a7\u00a710.4\u201310.5 (families, at enrollment). All are linked below. A child\u2019s own Behavior Support Plan belongs in '
-            + 'Child Files, not here.',
-        /* LINKS ONLY (Dec 2026, on request): CB8's evidence is our own written policy, which
-           lives in the repo and is always current, so the card links to it instead of asking
-           for an upload. `linksOnly` turns off the upload lines and the "Other files" filing
-           picker; any file still in the CB8 folder is listed plainly under "Evidence on file".
-           The ISBE plan templates (Handouts/ISBE-Forms/) are linked too, because the policy
-           requires them for any child who needs a plan. */
-        linksOnly: true,
-        generated: [
-            { label: 'Suspension and Expulsion Prevention Policy 2026\u201327 (the written policy)',
-              href: '/staff/handouts/CB8-Suspension-Expulsion-Prevention-Policy.html',
-              tip: 'Our written policy for staff under PA 100-0105 and 23 Ill. Adm. Code 2050 Subpart D' },
-            { label: 'Employee Handbook \u00a714.4.1 \u2013 Suspension and Expulsion Prevention (policies and procedures manual)',
-              href: '/pas/employee-handbook-2026.html#suspension-expulsion',
-              tip: 'The staff policies and procedures, in the Employee Handbook' },
-            { label: 'Parent Handbook \u00a710.5 \u2013 Suspension and Expulsion (families notified at enrollment)',
-              href: '/pas/parent-handbook-2026.html#suspension-expulsion',
-              tip: 'What families are told at enrollment' },
-            { label: 'ISBE 37-50B \u2013 ECBG Behavior Support Plan (blank form)',
-              href: '/staff/handouts/ISBE-Forms/ISBE%2037-50B%20ECBG%20Behavior%20Support%20Plan.pdf',
-              tip: 'ISBE\u2019s required template, fillable PDF' },
-            { label: 'ISBE 37-50A \u2013 ECBG Program Transition Plan (blank form)',
-              href: '/staff/handouts/ISBE-Forms/ISBE%2037-50A%20ECBG%20Program%20Transition%20Plan.pdf',
-              tip: 'ISBE\u2019s required template, fillable PDF' }
+            + '\u00a7\u00a710.4\u201310.5 (families, at enrollment). Open each, Print / Save as PDF, and Upload it on its line. The blank ISBE '
+            + 'Behavior Support Plan (37-50B) and Program Transition Plan (37-50A) forms are on the Handouts page and linked in the policy; '
+            + 'a child\u2019s own filled-in plan belongs in Child Files, not here.',
+        /* Open + Upload lines (Dec 2026), the same pattern as CB2's ExceleRate Silver and CB4:
+           each line opens the document, which is printed to PDF and uploaded on that line.
+           The first two keep the original PICC wording, so their codes match any file already
+           tagged; the parenthetical part of a label is not part of its code. */
+        evidenceTypes: [
+            { label: 'Policies and procedures manual (Employee Handbook \u00a714.4.1)',
+              open: { href: '/pas/employee-handbook-2026.html#suspension-expulsion',
+                      tip: 'Open the Employee Handbook. Print / Save as PDF there, then Upload the PDF here.' } },
+            { label: 'Suspension and expulsion policy (2026\u201327)',
+              open: { href: '/staff/handouts/CB8-Suspension-Expulsion-Prevention-Policy.html',
+                      tip: 'Open the written policy. Print / Save as PDF there, then Upload the PDF here.' } },
+            { label: 'Parent Handbook (\u00a710.5, families notified at enrollment)',
+              code: 'parent-handbook',
+              open: { href: '/pas/parent-handbook-2026.html#suspension-expulsion',
+                      tip: 'Open the Parent Handbook. Print / Save as PDF there, then Upload the PDF here.' } }
         ],
         evidence: 'Policies and procedures manual, suspension and expulsion policy.'
     },
@@ -5595,8 +5588,6 @@ function evidenceTypeCode(label) {
         .split('-').slice(0, 4).join('-') || 'evidence';
 }
 function evidenceTypesFor(item) {
-    // A links-only item (CB8) has no upload lines at all: its evidence is linked documents.
-    if (item.linksOnly) return [];
     if (Array.isArray(item.evidenceTypes) && item.evidenceTypes.length) {
         return item.evidenceTypes.map(function (t) {
             var label = typeof t === 'string' ? t : t.label;
@@ -5636,7 +5627,6 @@ function evidenceTypeOnFile(num, code) {
    comma-joined "Evidence:" sentence. `program` is 'PI' or 'PFA' so the upload files
    into the right programme's visit folder. */
 function evidenceListHtml(item, program) {
-    if (item.linksOnly) return linkedDocsHtml(item.generated, 'Evidence', 'open to view \u2014 always current, nothing to upload');
     var types = evidenceTypesFor(item);
     if (!types.length) return '';
     var ready = docIndexState === 'ready';
@@ -5672,7 +5662,7 @@ function evidenceListHtml(item, program) {
         /* A line's handout (t.source) is no longer a button on the line: it is listed in the
            "Handouts for this item" section under the evidence lines, in the same style as
            "Built from your records". */
-        var src = (t.open && /^\/staff\//.test(String(t.open.href || '')))
+        var src = (t.open && /^\/(staff|pas)\//.test(String(t.open.href || '')))
             ? '<a class="picc-ev-up picc-ev-open" href="' + escapeHtml(t.open.href) + '" target="_blank" '
               + 'title="' + escapeHtml(t.open.tip || 'Open') + '">Open</a>'
             : '';
@@ -5743,7 +5733,7 @@ function evidenceListHtml(item, program) {
 /* A list of same-origin documents (item.generated), each with an Open button and no
    Update / Rename / remove: nothing to upload, always current. Only /staff/ and /pas/
    pages, so no noopener (the new tab keeps the sign-in). Used under the evidence lines
-   ("Built from your records") and as the whole Evidence block of a links-only item. */
+   ("Built from your records"). */
 function linkedDocsHtml(list, title, note) {
     list = (list || []).filter(function (g) { return /^\/(staff|pas)\//.test(String(g.href || '')); });
     if (!list.length) return '';
@@ -5768,8 +5758,6 @@ function linkedDocsHtml(list, title, note) {
    "2 of 5" there would be a grade nobody set. And it waits for the library to load:
    until then it says "checking", never a confident "0 of 8" (sql-reads.md). */
 function evidenceLinesPill(item) {
-    // Links-only: the evidence is our own linked policy, which always exists.
-    if (item.linksOnly) return statusPill('ok', 'policy linked');
     if (!Array.isArray(item.evidenceTypes) || !item.evidenceTypes.length) return null;
     if (docIndexState === 'failed') return statusPill('info', 'library not readable');
     if (docIndexState !== 'ready') return statusPill('none', 'checking files\u2026');
