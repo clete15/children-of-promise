@@ -4663,7 +4663,20 @@ const PICC_ITEMS = [
         requires: 'A mission statement built with parents, families, staff and community representatives, and made publicly available.',
         subs: ['A. Mission statement has been developed', 'B. Mission statement is publicly available'],
         forms: [{ label: 'Mission Statement (public site)', href: '/mission.html' }],
-        evidence: 'Copy of the mission statement. A district statement is acceptable, as is one printed in a brochure or on paperwork. Posting it in the vestibule, main office or classrooms satisfies part B.'
+        /* Two lines (Dec 2026), one per part: A the statement itself, B proof it is public
+           (a capture of the website's Mission page). Both are handouts, so Open and
+           Save/Update PDF file them in one step. The old prose split into three bogus lines. */
+        evidenceTypes: [
+            { label: 'Mission statement',
+              open: { href: '/staff/handouts/PI2-Mission-Statement.html',
+                      pdf: { name: 'PI2.A - Mission Statement' },
+                      tip: 'Open the mission statement on its own page.' } },
+            { label: 'Publicly available (our website)',
+              open: { href: '/staff/handouts/PI2-Mission-Statement-Public-Website.html',
+                      pdf: { name: 'PI2.B - Mission Statement on Our Public Website' },
+                      tip: 'Open the capture of the Mission page on childrenofpromisedaycare.com.' } }
+        ],
+        guidance: 'A district statement is acceptable, as is one printed in a brochure or on paperwork. Posting it in the vestibule, main office or classrooms also satisfies part B.'
     },
     {
         num: 'PI3', title: 'No fees collected from enrolled families',
@@ -4927,7 +4940,17 @@ const PFA_CHECKLIST_ITEMS = [
         num: 'Item9', n: '9', title: 'Mission statement developed cooperatively',
         requires: 'A mission statement based on shared beliefs, developed with parents and guardians, families, staff and community representatives, and on display.',
         code: '23 Ill. Adm. Code 235.20(c)(2)(A)',
-        evidenceTypes: ['Mission statement', 'Evidence it is displayed'],
+        // Same two documents as PI2, with Open and Save/Update PDF.
+        evidenceTypes: [
+            { label: 'Mission statement',
+              open: { href: '/staff/handouts/PI2-Mission-Statement.html',
+                      pdf: { name: 'Item 9 - Mission Statement' },
+                      tip: 'Open the mission statement on its own page.' } },
+            { label: 'Evidence it is displayed',
+              open: { href: '/staff/handouts/PI2-Mission-Statement-Public-Website.html',
+                      pdf: { name: 'Item 9 - Mission Statement on Our Public Website' },
+                      tip: 'Open the capture of the Mission page on childrenofpromisedaycare.com.' } }
+        ],
         evidence: 'The mission statement, and evidence it is displayed.',
         /* The mission statement lives on the public site (and the handbook). It is a
            display document, not a form to fill, so the button opens the live page. */
