@@ -50,11 +50,16 @@
     .wn { color: var(--warn); font-weight: 700; }
     .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.74rem; font-weight: 800; }
     .pill.ok { background: var(--good-bg); } .pill.no { background: var(--bad-bg); } .pill.wn { background: var(--warn-bg); }
-    /* A room may run across a page break, so the first room starts right under its heading
-       on page 1 instead of leaving half a page blank. Each TABLE stays whole, and a heading
-       never sits alone at the foot of a page. */
+    /* Printed layout (Dec 2026): page 1 is the header and summary; then EACH classroom on
+       its own page, whole. The "Classroom rosters, staffing and ratio" heading starts page 2
+       with the first room under it. Tables never split; headings stay with their table. */
     table { break-inside: avoid; page-break-inside: avoid; }
     h2, h3 { break-after: avoid; page-break-after: avoid; }
+    @media print {
+        .rooms-h2 { break-before: page; page-break-before: always; margin-top: 0; }
+        .room { break-inside: avoid; page-break-inside: avoid; }
+        .room + .room { break-before: page; page-break-before: always; }
+    }
     .muted { color: var(--muted); font-size: 0.8rem; }
     .noprint { text-align: center; margin: 18px; }
     .noprint button { font: inherit; font-weight: 700; background: var(--accent); color: #fff; border: none;
@@ -333,7 +338,7 @@ function render() {
             + '(89 Ill. Adm. Code 407.190(c)). Shown as a typical Monday\u2013Friday week with no closures. '
             + 'Hours marked <i>PI hours</i> are the person\u2019s hours in the PI classroom as entered by the office; '
             + 'others come from the Staff Scheduler, and <i>usual week</i> means the saved default schedule.</p>';
-        h += '<h2>Classroom rosters, staffing and ratio, by room</h2>' + sections.join('');
+        h += '<h2 class="rooms-h2">Classroom rosters, staffing and ratio, by room</h2>' + sections.join('');
         h += '<h2>DCFS ratios (89 Ill. Adm. Code 407.190)</h2><table><thead><tr><th>Age group</th><th class="c">Staff to child ratio</th><th class="c">Maximum group size</th></tr></thead><tbody>'
             + '<tr><td>Infants (6 weeks to 15 months)</td><td class="c">1 : 4</td><td class="c">12</td></tr>'
             + '<tr><td>Toddlers (15 to 24 months)</td><td class="c">1 : 5</td><td class="c">15</td></tr>'
