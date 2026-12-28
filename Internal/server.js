@@ -12309,7 +12309,18 @@ ELSE
 
     // GET management reports (internal - protected)
     if (req.method === 'GET' && url === '/api/reports') {
-        if (!checkAuth(req, res)) return;
+        /* The Attendance page (Enrollment Management) reads only the room-by-room
+           attendance sections. An OPERATIONS staff member (OPS_LOGINS: Keyona, Paige,
+           Tara) sees that card, so they may read THOSE sections and nothing else here:
+           no incomes, benefits, CCAP or parent contact sections, which stay centre-admin
+           only. Everyone else still needs checkAuth, exactly as before. */
+        const OPS_REPORT_SECTIONS = ['byRoomDaily', 'actualRoster', 'projectedAttendance',
+            'projRooms', 'enrolledChildren', 'waitlistChildren'];
+        const askedFor = (new URLSearchParams(req.url.split('?')[1] || '').get('only') || '')
+            .split(',').map(s => s.trim()).filter(Boolean);
+        const opsAttendanceOnly = askedFor.length && askedFor.every(s => OPS_REPORT_SECTIONS.includes(s))
+            && staffIdIsOps(readSession(req.headers['x-staff-token']));
+        if (!opsAttendanceOnly && !checkAuth(req, res)) return;
         /* Rooms display youngest→oldest, which is NOT RoomNumber order: the
            "2 & 3 Year Olds" room (RoomNumber 7) is younger than "Pre-School"
            (RoomNumber 6), so it must sort BEFORE it. roomAgeOrderSql() gives an explicit

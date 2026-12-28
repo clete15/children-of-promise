@@ -73,6 +73,11 @@ Do not "improve" it or add gates that are not described here.
 - `checkClassroomAuth` — admin password OR classroom password OR **any** signed-in staff
   token. Child/roster/ISBE data. (A signed-in teacher reaches the roster and forms.)
 - `checkAuth` — shared password OR a **centre-admin** token. Centre-wide data.
+  One narrow exception: `GET /api/reports?only=...` also admits an **ops** token
+  (`OPS_LOGINS` = Keyona, Paige, Tara) when every requested section is an attendance
+  section (`byRoomDaily, actualRoster, projectedAttendance, projRooms, enrolledChildren,
+  waitlistChildren`), so the Attendance page opens for them. Income/benefit/CCAP/contact
+  sections stay admin-only.
 - `checkITAdmin` — shared password OR an **IT-admin** token (Clete). Deploy/Restart/SQL.
 - `requireActor` — any valid token or shared password; per-record ownership checked inside.
 
