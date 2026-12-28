@@ -211,7 +211,9 @@ document.getElementById('weBody').addEventListener('click', async e => {
         const res = await apiFetch('/api/weighted-eligibility/' + encodeURIComponent(id) + (sc.formOnFile ? '?rebuild=1' : ''), { method: 'POST' });
         const d = await res.json().catch(() => ({}));
         if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
+        const before = sc.points, expected = sc.recordsPoints;
         await init();
+        sayRebuilt([rebuildOutcome(id, name, before, expected, d.total)]);
     } catch (err) {
         b.disabled = false; b.textContent = sc.formOnFile ? 'Rebuild form' : 'Create form';
         alert('Could not ' + (sc.formOnFile ? 'rebuild' : 'create') + ' the form: ' + (err.message || err));
@@ -286,6 +288,30 @@ document.getElementById('weCreateBtn').addEventListener('click', async () => {
     } finally { btn.disabled = false; }
 });
 
+/* After a rebuild, say what the child's points now read, and flag it when the page does
+   not read what the records predicted. A rebuild that "did nothing" used to be silent:
+   the list reloaded and re-sorted, and the only sign was a number that had not moved. */
+function rebuildOutcome(id, name, before, expected, written) {
+    const now = (weScores[String(id)] || {}).points;
+    return { name: name, before: before, expected: expected, written: written, now: now,
+             ok: now != null && now === expected };
+}
+function sayRebuilt(list) {
+    const msg = document.getElementById('weCreateMsg');
+    const good = list.filter(o => o.ok), bad = list.filter(o => !o.ok);
+    const one = o => o.name + ' ' + (o.before == null ? '\u2014' : o.before) + ' \u2192 ' + (o.now == null ? '?' : o.now);
+    let text = good.length === 1 && !bad.length ? '\u2713 Rebuilt: ' + one(good[0]) + '.'
+        : good.length ? '\u2713 ' + good.length + ' rebuilt and updated.' : '';
+    if (bad.length) {
+        text += (text ? ' ' : '') + '\u26a0 Not updated as expected: ' + bad.map(o => o.name + ' (records ' + o.expected
+            + ', new form written with ' + (o.written == null ? 'unknown' : o.written) + ', page now reads ' + (o.now == null ? 'nothing' : o.now) + ')').join('; ')
+            + '. Nothing was lost; send this line to IT.';
+        console.warn('[WEIGHTED] rebuild mismatch', bad);
+    }
+    msg.textContent = text;
+    msg.style.color = bad.length ? 'var(--sp-bad-fg, #dc2626)' : 'var(--sp-good-fg, #16a34a)';
+}
+
 /* "Rebuild all": every active child, in any program, whose records support MORE points
    than the filed form — exactly the children that show a green number and a Rebuild form
    button. Same per-child rebuild the row button uses (old form archived, not deleted),
@@ -311,22 +337,29 @@ document.getElementById('weRebuildAllBtn').addEventListener('click', async () =>
         + 'Only children whose records now support MORE points than their filed form (the green numbers). '
         + 'Each old form is moved to the child\u2019s archive, not deleted.')) return;
     btn.disabled = true;
-    let done = 0;
+    msg.style.color = '';
+    const done = [];
     const failed = [];
     for (const id of ids) {
-        msg.textContent = 'Rebuilding ' + (done + failed.length + 1) + ' of ' + ids.length + '\u2026';
+        msg.textContent = 'Rebuilding ' + (done.length + failed.length + 1) + ' of ' + ids.length + '\u2026';
+        const s = students.find(x => String(x.Id) === id);
+        const name = s ? s.First_Name + ' ' + s.Last_Name : 'child ' + id;
+        const sc = weScores[id] || {};
         try {
             const res = await apiFetch('/api/weighted-eligibility/' + encodeURIComponent(id) + '?rebuild=1', { method: 'POST' });
             const d = await res.json().catch(() => ({}));
             if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
-            done++;
+            done.push({ id: id, name: name, before: sc.points, expected: sc.recordsPoints, written: d.total });
         } catch (e) {
-            const s = students.find(x => String(x.Id) === id);
-            failed.push((s ? s.First_Name + ' ' + s.Last_Name : 'child ' + id) + ' (' + (e.message || e) + ')');
+            failed.push(name + ' (' + (e.message || e) + ')');
         }
     }
     await init();
-    msg.textContent = '\u2713 ' + done + ' rebuilt' + (failed.length ? '. Could not rebuild: ' + failed.join('; ') : '.');
+    sayRebuilt(done.map(o => rebuildOutcome(o.id, o.name, o.before, o.expected, o.written)));
+    if (failed.length) {
+        msg.textContent += ' Could not rebuild: ' + failed.join('; ') + '.';
+        msg.style.color = 'var(--sp-bad-fg, #dc2626)';
+    }
     btn.disabled = false;
 });
 

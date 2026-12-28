@@ -2928,7 +2928,7 @@ function seedWeightedEligibilityDoc(studentId, opts) {
     }
     invalidateDocCache();
     return {
-        ok: true, path: target, rel: indexed.rel, name: indexed.name,
+        ok: true, path: target, rel: indexed.rel, name: indexed.name, total: total,
         archived: archived.archived, archiveWarnings: archived.errors
     };
 }
@@ -12037,6 +12037,9 @@ ELSE
         return sendJSON(res, 200, {
             success: true,
             created: !out.skipped,
+            // The total printed on the new form, so the page can say what it now scores
+            // (and flag it if that differs from what the records column predicted).
+            total: typeof out.total === 'number' ? out.total : null,
             relPath: out.rel,
             name: out.name || path.basename(out.path || out.rel || 'Weighted Eligibility.pdf')
         });
