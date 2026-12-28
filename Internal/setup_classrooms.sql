@@ -38,7 +38,7 @@ VALUES
 -- Names and types as renamed Nov 2026 (rename_rooms_2026_11.sql). No teachers here:
 -- link the staff to the room instead (see the note at the top of this file).
 (1, 1, 'Infants INCCRA',                'INCCRA', '4',   '0 - 15 Months',  5),
-(2, 1, 'Infants / Toddlers PI',         'PI',     '5',   '8 - 20 Months',  7),
+(2, 1, 'Infants / Toddlers PI',         'PI',     '6',   '8 - 20 Months',  6),   -- licensed for 6 with 2 teachers (Dec 2026)
 (3, 1, 'Toddlers PI',                   'PI',     '5',   '15 - 24 Months', 6),
 (4, 2, 'Toddlers / 2 Year Olds INCCRA', 'INCCRA', '5',   '16 - 36 Months', 8),
 (5, 2, '2 Year Olds PI',                'PI',     '9',   '24 - 36 Months', 8),
