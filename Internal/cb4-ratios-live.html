@@ -11,9 +11,10 @@
 
       Rooms      dimClassrooms (/api/classrooms), the PI rooms (Type 'PI' or "PI" in the name).
       Rosters    active PI children in each room (/api/students), youngest first.
-      Staffing   each room's linked teachers (Classrooms & Staffing) and their hours this week
-                 from the Staff Scheduler (/api/staff-schedule), falling back to the saved
-                 default schedule for anyone with no shifts saved this week.
+      Staffing   each room's linked teachers (Classrooms & Staffing) and their hours for a
+                 TYPICAL week (all five days open, closures ignored): PI hours entered on
+                 this page first, then this week's Staff Scheduler shift for the day, then
+                 the saved default schedule.
       Ratios     89 Ill. Adm. Code 407.190. A mixed-age group uses the ratio and group size of
                  its YOUNGEST child (407.190(c)), worked out from the children's birth dates.
 
@@ -235,14 +236,18 @@ function render() {
         const piRooms = rooms.filter(r => /^PI$/i.test(String(r.Type || '').trim()) || /\bPI\b/.test(String(r.Room || '')))
             .sort((a, b) => (+a.RoomNumber) - (+b.RoomNumber));
         const weekRows = (week && week.rows) || [], defRows = (def && def.rows) || [];
-        const closed = String((week && week.noSchoolDays) || '');   // 0-4 MCS closed, 5-9 C of P closed
-        const centreClosed = DAYS.map((d, i) => closed.indexOf(String(i + 5)) !== -1);
+        /* A TYPICAL week (Dec 2026, on request): all five days are shown as open days, so a
+           holiday week (Dec 31 / Jan 1) never prints Thursday and Friday as "closed". The
+           scheduler's no-school marks are deliberately ignored here. */
+        const centreClosed = DAYS.map(() => false);
         const shiftOf = (id, day) => {
             const ph = piHours[String(id)];
             const pv = ph ? ph[DAYS.indexOf(day)] : '';
             if (pv) return { v: /^off$/i.test(pv) ? '' : pv, src: 'pi', raw: pv };
             const w = weekRows.find(x => String(x.StaffId) === String(id));
-            if (w && DAYS.some(d => String(w[d] || '').trim())) return { v: w[day] || '', src: 'week' };
+            // This week's shift for THAT day; a day left blank (a holiday, say) falls back to
+            // the saved usual week rather than reading as "off" in a typical-week document.
+            if (w && String(w[day] || '').trim()) return { v: w[day], src: 'week' };
             const d = defRows.find(x => String(x.StaffId) === String(id));
             return { v: d ? (d[day] || '') : '', src: d ? 'default' : 'none' };
         };
@@ -277,7 +282,7 @@ function render() {
                     : '<tr><td colspan="4" class="muted">No active PI children in this room.</td></tr>')
                 + '</tbody></table>';
             // Staffing
-            s += '<table><thead><tr><th>Staff (staffing schedule, this week)</th>' + DAYS.map((d, i) => '<th class="c" style="width:92px;">' + d
+            s += '<table><thead><tr><th>Staff (staffing schedule, typical week)</th>' + DAYS.map((d, i) => '<th class="c" style="width:92px;">' + d
                 + (centreClosed[i] ? '<br><span class="muted">closed</span>' : '') + '</th>').join('') + '</tr></thead><tbody>'
                 + (linked.length ? linked.map(p => '<tr><td>' + esc(p.Name) + '<br><span class="muted">' + esc(p.Role || '') + '</span>'
                     + (editing ? '<div class="edit-tools"><button type="button" onclick="setPiWeek(' + (+p.Id) + ')">9:30–12:00 every day</button>'
@@ -308,8 +313,8 @@ function render() {
                 + '<tr><th>Children enrolled</th><td>' + roster.length + (overCap ? ' <span class="no">— over the licensed capacity of ' + esc(room.DCFSCapacity) + '</span>' : '')
                     + (overMax ? ' <span class="no">— over the DCFS group size of ' + rule.max + '</span>' : '') + '</td></tr>'
                 + '<tr><th>Staff needed</th><td>' + (needed == null ? '—' : needed + ' (' + roster.length + ' ÷ ' + rule.ratio + ', rounded up)') + '</td></tr>'
-                + '<tr><th>Result</th><td>' + (ok ? '<span class="pill ok">✓ Meets ratio every day this week</span>'
-                    : '<span class="pill no">Check this room</span> <span class="muted">' + esc(minStaff == null ? 'no open days this week' : 'fewest staff on a day: ' + minStaff) + '</span>') + '</td></tr>'
+                + '<tr><th>Result</th><td>' + (ok ? '<span class="pill ok">✓ Meets ratio every day of the week</span>'
+                    : '<span class="pill no">Check this room</span> <span class="muted">' + esc(minStaff == null ? 'no staff hours found' : 'fewest staff on a day: ' + minStaff) + '</span>') + '</td></tr>'
                 + '</tbody></table></div>';
             return s;
         });
@@ -321,9 +326,9 @@ function render() {
                 : '<tr><td colspan="6" class="no">No PI classrooms found in Classrooms &amp; Staffing.</td></tr>')
             + '</tbody></table>'
             + '<p class="muted">Each PI room is staffed for the whole 9:30–12:00 PI block at or better than the DCFS ratio for its youngest child '
-            + '(89 Ill. Adm. Code 407.190(c)). Week of ' + esc(new Date(wk + 'T00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))
-            + '. Hours marked <i>PI hours</i> are the person\u2019s hours in the PI classroom as entered by the office; '
-            + 'others come from the Staff Scheduler, and <i>usual week</i> means the saved default schedule because nothing was saved for that person this week.</p>';
+            + '(89 Ill. Adm. Code 407.190(c)). Shown as a typical Monday\u2013Friday week with no closures. '
+            + 'Hours marked <i>PI hours</i> are the person\u2019s hours in the PI classroom as entered by the office; '
+            + 'others come from the Staff Scheduler, and <i>usual week</i> means the saved default schedule.</p>';
         h += '<h2>Classroom rosters, staffing and ratio, by room</h2>' + sections.join('');
         h += '<h2>DCFS ratios (89 Ill. Adm. Code 407.190)</h2><table><thead><tr><th>Age group</th><th class="c">Staff to child ratio</th><th class="c">Maximum group size</th></tr></thead><tbody>'
             + '<tr><td>Infants (6 weeks to 15 months)</td><td class="c">1 : 4</td><td class="c">12</td></tr>'
