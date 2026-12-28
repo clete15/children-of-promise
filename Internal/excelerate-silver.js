@@ -668,4 +668,30 @@ async function loadTrainingData() {
     renderTrainingReqs();
     renderTrainingMatrix();
     renderSilverAssessments();
+    /* 4C reads each person's NEWEST filed PDR, the same way the Staff Portal and the
+       "What is left for Silver" page do, then redraws. Before this the page used only the
+       hours last saved onto the staff record by "Update from PDR", so someone whose new PDR
+       was filed but never applied (Janell: 20.5 h on her PDR) read as "no hours". */
+    if (document.getElementById('excelerate4') && await pdHoursFromNewestPdrs()) renderExcelerate4();
 })();
+
+/* Overlay this calendar year's PD hours from each counted person's newest PDR onto the
+   in-memory staff records. Nothing is saved. A person whose PDR cannot be read keeps the
+   figure on their record. Returns true when any figure changed. */
+async function pdHoursFromNewestPdrs() {
+    const year = String(new Date().getFullYear());
+    let changed = false;
+    await Promise.all(countedStaff().map(async s => {
+        try {
+            const res = await apiFetch('/api/staff-pdr-trainings?staffId=' + encodeURIComponent(s.Id));
+            const d = await res.json();
+            if (!res.ok || d.error || !d.found || d.pdHoursThisYear == null || String(d.pdYear) !== year) return;
+            const v = String(d.pdHoursThisYear);
+            if (v !== String(s.PdHoursYtd || '') || String(s.PdHoursYear || '') !== year) changed = true;
+            s.PdHoursYtd = v;
+            s.PdHoursYear = year;
+            s._pdFrom = d.file + (d.printed ? ', printed ' + d.printed : '');
+        } catch (e) { /* unreadable: the record figure stands */ }
+    }));
+    return changed;
+}
