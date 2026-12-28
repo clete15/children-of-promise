@@ -159,6 +159,19 @@
            the other half of the blank-page problem: it threw a break while the heading
            above it stayed put. Let the .block rule decide where pages fall. */
     }
+
+    /* no-browser-header-footer */
+    /* The browser prints the date, title, address and page number in the page margins. A
+       zero page margin leaves it nowhere to put them, so they disappear, and the sheet's
+       own padding (repeated on every printed page by box-decoration-break) puts the white
+       border back. One block, the same in every handout. */
+    @media print {
+        @page { margin: 0 !important; }
+        html, body { margin: 0 !important; padding: 0 !important; }
+        .sheet { padding: 0.5in !important; margin: 0 !important; max-width: none !important;
+            box-shadow: none !important; border-radius: 0 !important;
+            -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    }
 </style>
 </head>
 <body>
