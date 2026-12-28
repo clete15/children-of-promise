@@ -77,26 +77,6 @@
         .rr-check { text-align:center;font-weight:700; }
         .rr-sr { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap; }
 
-        /* Enrolled PI / PFA children and their ages, to the right of the roster. */
-        .rr-layout { gap:16px; }
-        .rr-prog-panel { width:340px;flex-shrink:0;background:var(--sp-surface);border:1px solid var(--sp-border);border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,0.12);display:flex;flex-direction:column;max-height:calc(100vh - 130px);overflow:hidden; }
-        .rr-prog-head { padding:12px 14px;border-bottom:1px solid var(--sp-border);display:flex;align-items:center;gap:10px; }
-        .rr-prog-title { font-size:0.9rem;font-weight:800;color:var(--sp-text);flex:1; }
-        .rr-seg { display:inline-flex;border:1.5px solid var(--sp-border);border-radius:7px;overflow:hidden; }
-        .rr-seg button { padding:4px 12px;border:none;background:var(--sp-surface);color:var(--sp-muted);font-size:0.74rem;font-weight:800;cursor:pointer; }
-        .rr-seg button + button { border-left:1.5px solid var(--sp-border); }
-        .rr-seg button.on { background:var(--sp-accent);color:#fff; }
-        .rr-seg button:focus-visible { outline:2px solid var(--sp-accent);outline-offset:-2px; }
-        .rr-prog-sub { padding:6px 14px;font-size:0.7rem;color:var(--sp-muted);border-bottom:1px solid var(--sp-border); }
-        .rr-prog-body { overflow:auto; }
-        .rr-prog-body table { border-collapse:collapse;width:100%;font-size:0.78rem; }
-        .rr-prog-body thead tr { position:sticky;top:0;background:var(--sp-surface-2);border-bottom:2px solid var(--sp-border); }
-        .rr-prog-body th { padding:7px 8px;text-align:left;font-size:0.63rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--sp-muted); }
-        .rr-prog-body td { padding:6px 8px;border-bottom:1px solid var(--sp-border);color:var(--sp-text);vertical-align:top; }
-        .rr-prog-body td.n { color:var(--sp-muted);width:22px; }
-        .rr-prog-body .bd { font-size:0.66rem;color:var(--sp-muted); }
-        .rr-prog-body .room { font-size:0.72rem;color:var(--sp-text-2, var(--sp-muted)); }
-        @media (max-width: 1500px) { .rr-layout { flex-wrap:wrap;padding-left:20px; } }
     </style>
 </head>
 <body>
@@ -173,19 +153,6 @@
             <div class="rr-grid" id="rosterStudentGrid"></div>
         </div>
     </div>
-
-    <!-- Every enrolled PI or PFA child, across all rooms, with their age. -->
-    <section class="rr-prog-panel" aria-labelledby="progPanelTitle">
-        <div class="rr-prog-head">
-            <span class="rr-prog-title" id="progPanelTitle">Enrolled children</span>
-            <span class="rr-seg" role="group" aria-label="Program">
-                <button type="button" id="progBtnPI" class="on" aria-pressed="true" onclick="setProgramView('PI')">PI</button>
-                <button type="button" id="progBtnPFA" aria-pressed="false" onclick="setProgramView('PFA')">PFA</button>
-            </span>
-        </div>
-        <div class="rr-prog-sub" id="progPanelSub" role="status"></div>
-        <div class="rr-prog-body" id="progPanelBody"></div>
-    </section>
 </div>
 
 <script src="app.js"></script>
@@ -454,23 +421,9 @@ function renderRosterSidebar() {
 function buildRoster() {
     renderRosterSidebar();
     renderRosterRoom();
-    renderProgramPanel();
 }
 
-// ── ENROLLED PI / PFA CHILDREN, WITH AGES (right-hand panel) ──
-// Every ACTIVE child whose program (PFA_PI_na) is the chosen one, across all rooms, youngest
-// first. Drawn from rosterSource(), so on a past "Roster as of" date it lists who was enrolled
-// that day, with ages as of that day. Redrawn by buildRoster(), so a saved program/active
-// change shows here at once.
-let programView = 'PI';
-try { if (localStorage.getItem('rosterProgramView') === 'PFA') programView = 'PFA'; } catch (e) {}
-
-function setProgramView(p) {
-    programView = p === 'PFA' ? 'PFA' : 'PI';
-    try { localStorage.setItem('rosterProgramView', programView); } catch (e) {}
-    renderProgramPanel();
-}
-
+// ── AGE ORDER ──
 // "YYYY-MM-DD..." as a LOCAL date (new Date('2025-05-01') is UTC midnight, a day early here).
 function localDay(v) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '').trim());
@@ -480,54 +433,12 @@ function localDay(v) {
 }
 /* Youngest to oldest: the LATER birth date first. No birth date sorts last; equal birth
    dates fall back to name. Used by every roster list on this page (the room table, the
-   as-of table, its print and CSV, and the PI / PFA panel). */
+   as-of table, and its print and CSV). */
 function sortByAge(a, b) {
     const da = localDay(a.Birth_date), db = localDay(b.Birth_date);
     const ta = da ? da.getTime() : -Infinity, tb = db ? db.getTime() : -Infinity;
     if (ta !== tb) return tb - ta;
     return sortByName(a, b);
-}
-// Age on `on` as "2y 3m" (under 1: "7m 12d"), plus whole months for sorting.
-function ageParts(birth, on) {
-    const bd = localDay(birth);
-    if (!bd || bd > on) return null;
-    let months = (on.getFullYear() - bd.getFullYear()) * 12 + (on.getMonth() - bd.getMonth());
-    let days = on.getDate() - bd.getDate();
-    if (days < 0) { months--; days += new Date(on.getFullYear(), on.getMonth(), 0).getDate(); }
-    const y = Math.floor(months / 12), mo = months % 12;
-    return { months, text: y ? `${y}y ${mo}m` : `${mo}m ${days}d` };
-}
-
-function renderProgramPanel() {
-    const body = document.getElementById('progPanelBody');
-    if (!body) return;
-    ['PI', 'PFA'].forEach(p => {
-        const b = document.getElementById('progBtn' + p);
-        if (b) { b.classList.toggle('on', p === programView); b.setAttribute('aria-pressed', p === programView ? 'true' : 'false'); }
-    });
-    const on = asOfDate ? localDay(asOfDate) : localDay(localTodayIso());
-    const kids = rosterSource()
-        .filter(s => isTruthy(s.Active) && childProgram(s) === programView)
-        .map(s => ({ s, age: ageParts(s.Birth_date, on) }))
-        .sort((a, b) => sortByAge(a.s, b.s));
-    document.getElementById('progPanelSub').textContent = kids.length + ' enrolled ' + programView
-        + (kids.length === 1 ? ' child' : ' children') + ', youngest first'
-        + (asOfDate ? ' \u00b7 as of ' + fmtDate(asOfDate) : '');
-    if (!kids.length) {
-        body.innerHTML = '<div class="rr-empty">No enrolled ' + programView + ' children.</div>';
-        return;
-    }
-    body.innerHTML = '<table><caption class="rr-sr">Enrolled ' + programView + ' children and their ages</caption>'
-        + '<thead><tr><th scope="col">#</th><th scope="col">Child</th><th scope="col">Age</th><th scope="col">Room</th></tr></thead><tbody>'
-        + kids.map((k, i) => {
-            const bd = localDay(k.s.Birth_date);
-            return '<tr><td class="n">' + (i + 1) + '</td>'
-                + '<td>' + escHtml((k.s.Last_Name || '') + ', ' + (k.s.First_Name || ''))
-                + (bd ? '<div class="bd">Born ' + escHtml(bd.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })) + '</div>' : '') + '</td>'
-                + '<td>' + (k.age ? escHtml(k.age.text) : '<span class="bd">no birth date</span>') + '</td>'
-                + '<td class="room">' + escHtml(roomNameOf(k.s)) + '</td></tr>';
-        }).join('')
-        + '</tbody></table>';
 }
 
 function selectRosterRoom(rn) {
@@ -706,7 +617,6 @@ async function saveRosterRow(i) {
             // throw away unsaved edits on the other rows, and a moved child's row stays
             // put until the next load, as it always has.
             renderRosterSidebar();
-            renderProgramPanel();    // program, room or active may have changed
             const tag = document.getElementById(`rosterTag${i}`);
             if (tag) tag.outerHTML = progTagHtml(s, getClassroom(newRoom), `rosterTag${i}`);
             showNotification(`${s.First_Name} ${s.Last_Name} updated`, 'success');
