@@ -5686,13 +5686,10 @@ function evidenceListHtml(item, program) {
     /* A line's printable handout (its `source`) is listed the same way, in its own section
        under the evidence lines, rather than as an "Open handout" button squeezed onto the
        line. The line itself still takes the upload of the printed, signed copy. */
-    var handouts = types.filter(function (t) { return t.source && /^\/staff\//.test(String(t.source.href || '')); })
-        .map(function (t) {
-            return { href: t.source.href, tip: t.source.tip || '',
-                     label: (t.source.title || t.label) + ' (for the \u201c' + t.label + '\u201d line)' };
-        });
-    var genHtml = docSection(handouts, 'Handouts for this item', 'open and print it to PDF, then Upload it on its line above')
-        + docSection(gen, 'Built from your records', 'always current, nothing to upload');
+    /* The "Handouts for this item" section was removed on request (Dec 2026): it repeated a
+       document that is already filed on its line. The handouts themselves are on the
+       Handouts page (/staff/handouts.html, "For the Monitoring Folder"). */
+    var genHtml = docSection(gen, 'Built from your records', 'always current, nothing to upload');
     return '<div class="picc-evidence-hint"><strong>Evidence</strong>' + sub + dupBtn + note + msgArea
         + '<ul class="picc-ev-list">' + rows + '</ul></div>' + genHtml;
 }

@@ -10452,7 +10452,11 @@ GO
                 if (!part.includes('filename=')) continue;
                 const m = part.match(/filename="([^"]*)"/);
                 if (!m || !m[1]) continue;
-                let safe = path.basename(m[1].replace(/\0/g, ''))
+                /* The body was split as 'binary' (one char per byte), so a UTF-8 file name
+                   arrives byte-by-byte: "CB3.A — …" became "CB3.A â€” …". Decode the
+                   name's bytes as UTF-8 so it is saved as typed. */
+                const rawName = Buffer.from(m[1], 'binary').toString('utf8');
+                let safe = path.basename(rawName.replace(/\0/g, ''))
                     .replace(/[\\/:*?"<>|]/g, '_')
                     .replace(/^\.+/, '')
                     .trim();
@@ -10722,7 +10726,8 @@ GO
                 if (!part.includes('filename=')) continue;
                 const m = part.match(/filename="([^"]*)"/);
                 if (!m || !m[1]) continue;
-                let safe = path.basename(m[1].replace(/\0/g, ''))
+                // UTF-8 file name, decoded from the 'binary' split (see picc-evidence-upload).
+                let safe = path.basename(Buffer.from(m[1], 'binary').toString('utf8').replace(/\0/g, ''))
                     .replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '').trim();
                 if (!safe) safe = 'upload';
                 const ext = path.extname(safe).toLowerCase();
