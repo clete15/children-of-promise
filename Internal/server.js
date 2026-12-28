@@ -12607,7 +12607,11 @@ ELSE
 
     // Internal static files (protected) - served under /staff/
     // Allow images/css without auth (needed for login page logo)
-    if (url.startsWith('/staff') && (url.endsWith('.png') || url.endsWith('.jpg') || url.endsWith('.css'))) {
+    /* Not for /staff/handouts/: those files live in Handouts/, not Internal/, and are
+       served by the handouts route below. Without this exclusion a handout's screenshots
+       (e.g. Handouts/PDR-Update-Images/*.png) were looked up in Internal/ and 404'd. */
+    if (url.startsWith('/staff') && !url.startsWith('/staff/handouts/')
+        && (url.endsWith('.png') || url.endsWith('.jpg') || url.endsWith('.css'))) {
         const subPath = url.replace('/staff', '');
         const filePath = path.join(__dirname, subPath);
         fs.readFile(filePath, (err, data) => {
