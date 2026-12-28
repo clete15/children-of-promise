@@ -4551,9 +4551,11 @@ const PICC_ITEMS = [
     {
         num: 'CB5', title: 'Classroom food service',
         requires: 'The program provides food service meeting the applicable standards.',
-        // The first three labels are unchanged so files already filed keep their [code] tags.
-        evidenceTypes: ['Menus', 'meal counts', 'CACFP records', 'Infant Feeding Procedures', 'Food Monitoring Visit'],
-        evidence: 'Menus, meal counts, CACFP records, infant feeding procedures, food monitoring visit.'
+        /* Labels unchanged so files already filed keep their [code] tags. "meal counts" and
+           "Food Monitoring Visit" were removed on request (Dec 2026); a file still tagged for
+           one of them shows under "Other files for this item", where it can be removed. */
+        evidenceTypes: ['Menus', 'CACFP records', 'Infant Feeding Procedures'],
+        evidence: 'Menus, CACFP records, infant feeding procedures.'
     },
     {
         num: 'CB6', title: 'Classroom staff qualifications',
@@ -5768,6 +5770,18 @@ function uploadEvidenceType(num, code, program, input) {
                 el.textContent = text;
                 el.style.color = colour;
             });
+        /* A success line ("✓ Filed as …") clears itself: the file now shows as a row below
+           it, and a green copy of its name left on the card looked like a second file that
+           could not be removed. Errors stay until something replaces them. */
+        if (/^\u2713/.test(text)) {
+            var mine = evidenceMsgs[key];
+            setTimeout(function () {
+                if (evidenceMsgs[key] !== mine) return;
+                delete evidenceMsgs[key];
+                [document.getElementById('evmsg_' + num + '_' + code), document.getElementById('up_' + num)]
+                    .forEach(function (el) { if (el && el.textContent === text) el.textContent = ''; });
+            }, 4000);
+        }
     };
     say('Uploading ' + file.name + '\u2026');
     var fd = new FormData();
@@ -6328,9 +6342,18 @@ function docDuplicates(files) {
 var docsMsgs = {};
 function sayDocs(num, text, colour) {
     colour = colour || '#6b7280';
-    docsMsgs[num] = { text: text, colour: colour };
+    var mine = docsMsgs[num] = { text: text, colour: colour };
     var el = document.getElementById('docsmsg_' + num);
     if (el) { el.textContent = text; el.style.color = colour; }
+    // Success lines ("✓ Removed …", "✓ Updated …") clear themselves, as on the evidence lines.
+    if (/^\u2713/.test(text)) {
+        setTimeout(function () {
+            if (docsMsgs[num] !== mine) return;
+            delete docsMsgs[num];
+            var e2 = document.getElementById('docsmsg_' + num);
+            if (e2 && e2.textContent === text) e2.textContent = '';
+        }, 4000);
+    }
 }
 
 /* Move one evidence file to _Archive via /api/doc-archive.
