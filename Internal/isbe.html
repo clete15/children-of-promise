@@ -4530,6 +4530,7 @@ const PICC_ITEMS = [
             { label: 'Curriculum Identification',
               source: { href: '/staff/handouts/CB3A-Curriculum-Identification.html',
                         label: 'Open handout',
+                        title: 'CB3.A \u2013 Curriculum Identification',
                         tip: 'The CB3.A curriculum identification sheet. Fill in the three blanks on screen, print it to PDF, then Upload it on this line.' } }
         ],
         evidence: 'Infant/toddler, toddler and 2s lesson plans, the PI lesson plan with family involvement pictures, and the curriculum identification.'
@@ -4545,6 +4546,7 @@ const PICC_ITEMS = [
             { label: 'DCFS ratio documentation',
               source: { href: '/staff/handouts/CB4-PI-Hours-Ratios.html',
                         label: 'Open handout',
+                        title: 'CB4 \u2013 Staff to Child Ratios During PI Hours',
                         tip: 'The CB4 ratio sheet for PI hours. Print it to PDF, then Upload it on this line. Red asterisks mark what changes when rooms are finalized.' } }
         ],
         evidence: 'Classroom rosters, staffing schedules, DCFS ratio documentation.'
@@ -5612,12 +5614,10 @@ function evidenceListHtml(item, program) {
               + '+ File' + upInput + '</label>'
             : '';
         var m = evidenceMsgs[item.num + '|' + t.code];
-        /* The line's source document, if it has one — a same-origin page under /staff/,
-           so the new tab keeps the sign-in (no rel="noopener"; see the PICC library link). */
-        var src = (t.source && /^\/staff\//.test(String(t.source.href || '')))
-            ? '<a class="picc-ev-up" style="text-decoration:none;" href="' + escapeHtml(t.source.href) + '" target="_blank" '
-              + 'title="' + escapeHtml(t.source.tip || '') + '">' + escapeHtml(t.source.label || 'Open') + '</a>'
-            : '';
+        /* A line's handout (t.source) is no longer a button on the line: it is listed in the
+           "Handouts for this item" section under the evidence lines, in the same style as
+           "Built from your records". */
+        var src = '';
         return '<li class="picc-ev-row' + (on ? ' on' : '') + '">'
             + '<span class="picc-ev-tick">' + tickChar + '</span>'
             + '<span class="picc-ev-label">' + escapeHtml(t.label) + '</span>'
@@ -5669,18 +5669,31 @@ function evidenceListHtml(item, program) {
        documents but with an Open button instead of Update / Rename / remove, and NOT counted
        in "x of n on file": there is nothing to upload, it is always current. Same-origin
        pages under /staff/, so no noopener (the new tab keeps the sign-in). */
+    var docRow = function (g) {
+        return '<li style="display:flex;align-items:center;">'
+            + '<a style="flex:1;min-width:0;" href="' + escapeHtml(g.href) + '" target="_blank" title="' + escapeHtml(g.tip || '') + '">'
+            + '<span>' + escapeHtml(g.label) + '</span></a>'
+            + '<a class="picc-doc-upd" style="text-decoration:none;" href="' + escapeHtml(g.href) + '" target="_blank" '
+            + 'title="' + escapeHtml(g.tip || 'Open') + '">Open</a></li>';
+    };
+    var docSection = function (list, title, note) {
+        return list.length
+            ? '<div class="picc-evidence-hint" style="margin-top:10px;"><strong>' + title + '</strong>'
+              + ' <span style="color:#94a3b8;">\u2014 ' + note + '</span>'
+              + '<ul class="picc-ev-files" style="margin-top:6px;">' + list.map(docRow).join('') + '</ul></div>'
+            : '';
+    };
     var gen = (item.generated || []).filter(function (g) { return /^\/staff\//.test(String(g.href || '')); });
-    var genHtml = gen.length
-        ? '<div class="picc-evidence-hint" style="margin-top:10px;"><strong>Built from your records</strong>'
-          + ' <span style="color:#94a3b8;">\u2014 always current, nothing to upload</span>'
-          + '<ul class="picc-ev-files" style="margin-top:6px;">' + gen.map(function (g) {
-              return '<li style="display:flex;align-items:center;">'
-                  + '<a style="flex:1;min-width:0;" href="' + escapeHtml(g.href) + '" target="_blank" title="' + escapeHtml(g.tip || '') + '">'
-                  + '<span>' + escapeHtml(g.label) + '</span></a>'
-                  + '<a class="picc-doc-upd" style="text-decoration:none;" href="' + escapeHtml(g.href) + '" target="_blank" '
-                  + 'title="' + escapeHtml(g.tip || 'Open') + '">Open</a></li>';
-          }).join('') + '</ul></div>'
-        : '';
+    /* A line's printable handout (its `source`) is listed the same way, in its own section
+       under the evidence lines, rather than as an "Open handout" button squeezed onto the
+       line. The line itself still takes the upload of the printed, signed copy. */
+    var handouts = types.filter(function (t) { return t.source && /^\/staff\//.test(String(t.source.href || '')); })
+        .map(function (t) {
+            return { href: t.source.href, tip: t.source.tip || '',
+                     label: (t.source.title || t.label) + ' (for the \u201c' + t.label + '\u201d line)' };
+        });
+    var genHtml = docSection(handouts, 'Handouts for this item', 'open and print it to PDF, then Upload it on its line above')
+        + docSection(gen, 'Built from your records', 'always current, nothing to upload');
     return '<div class="picc-evidence-hint"><strong>Evidence</strong>' + sub + dupBtn + note + msgArea
         + '<ul class="picc-ev-list">' + rows + '</ul></div>' + genHtml;
 }
