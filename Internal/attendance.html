@@ -234,9 +234,8 @@
         .at-filter-item input {
             margin:0;accent-color:var(--sp-accent);width:16px;height:16px;flex-shrink:0;cursor:pointer;
         }
-        /* An unticked child recedes: struck name, dimmed meta — clearly "not in the projection". */
-        .at-filter-item.off { opacity:0.6; }
-        .at-filter-item.off .at-filter-name { text-decoration:line-through;color:var(--sp-quiet); }
+        /* An unticked child is NOT struck through or dimmed (Dec 2026, on request): the
+           check box alone says whether the child is seated in the projection. */
         .at-filter-body { min-width:0;line-height:1.3; }
         .at-filter-nameline { display:flex;align-items:center;gap:6px;min-width:0; }
         .at-filter-name { font-size:0.84rem;font-weight:700;color:var(--sp-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0; }
@@ -373,6 +372,11 @@ const cache = { actual: null, projected: null };   // null = not yet loaded
 // The full waiting-list roster (stable, for the filter list) — fetched once.
 // Each: { id:'w'+Id, name, birthDate, ageDays, days:[5], program }.
 let waitlistAll = null;
+/* The list is read fresh from the database on every page load, so a start date edited on
+   the Waiting List tab shows here on arrival. Coming back with the browser's Back button
+   can restore this page from the back/forward cache instead of loading it, which would
+   show the old dates and order; reload in that case so it is always current. */
+window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
 // Waiting-list filter keys ('w'+Id) that are UNCHECKED — excluded from the projection.
 const excludedIds = new Set();
 
@@ -512,9 +516,20 @@ function fmtAge(birthDate, ageDays) {
 
 /* "2026-01-19" -> "Jan 19, 2026". Blank/invalid -> "—". */
 function fmtDate(s) {
-    const t = Date.parse(String(s || '').trim());
-    if (isNaN(t)) return '\u2014';
-    return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const d = localDate(s);
+    if (!d) return '\u2014';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+/* A date-only "YYYY-MM-DD" read as LOCAL midnight. Date.parse treats that form as UTC
+   midnight, which in Illinois is the evening before, so every start date showed one day
+   early (01/11/2026 on the waiting list read "Jan 10" here). Other strings fall back to
+   Date.parse. Returns a Date or null. */
+function localDate(s) {
+    const str = String(s || '').trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    const t = Date.parse(str);
+    return isNaN(t) ? null : new Date(t);
 }
 
 /* Normalise both report shapes to one internal per-room row so the sidebar and chart
@@ -1073,7 +1088,7 @@ function toggleChild(id, checked) {
     id = String(id);
     if (!id) return;
     if (checked) excludedIds.delete(id); else excludedIds.add(id);
-    renderFilter();   // reflect the strike-through immediately
+    renderFilter();   // reflect the tick and the count immediately
     clearTimeout(_filterTimer);
     _filterTimer = setTimeout(reprojectAndRender, 180);
 }
@@ -1158,7 +1173,7 @@ function waitlistFromRows(rows) {
     };
     // A sort key from the start date: parseable date → its time (soonest = smallest);
     // missing/invalid → +Infinity so those rows sink to the bottom.
-    const startKey = s => { const t = Date.parse(String(s || '').trim()); return isNaN(t) ? Infinity : t; };
+    const startKey = s => { const d = localDate(s); return d ? d.getTime() : Infinity; };
     return (rows || []).map(r => ({
         id: 'w' + (parseInt(r[0], 10) || 0),
         name: firstName(r[1]),
