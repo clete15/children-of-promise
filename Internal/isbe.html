@@ -476,6 +476,8 @@
                       background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:1px 8px;white-space:nowrap; }
         .picc-ev-up:hover { background:#dbeafe; }
         .picc-ev-up input { display:none; }
+        /* "Open" on a line whose document is built live: same pill as Upload, not underlined. */
+        .picc-ev-open { text-decoration:none; }
         /* Upload feedback on the row you clicked, not at the foot of the card. */
         .picc-ev-msg { flex-basis:100%;padding-left:22px;font-size:0.68rem;font-weight:600;color:#6b7280; }
         .picc-ev-msg:empty { display:none; }
@@ -4490,7 +4492,7 @@ const PICC_ITEMS = [
             'B. Working toward the next advanced ExceleRate level',
             'C. Description of the evidence of that work'
         ],
-        /* Two lines, as the office keeps them. "DCFS License" must stay spelled exactly
+        /* The first two lines as the office keeps them. "DCFS License" must stay spelled exactly
            so: its code is "dcfs-license", the tag the licence already on file carries.
 
            No licence-details panel here any more (licensePanel removed, Dec 2026): the
@@ -4498,12 +4500,15 @@ const PICC_ITEMS = [
            monitor reads, so typing them in again was double entry. The stored values and
            the panel code remain — PFA Item 8 still uses the panel. The CB2 status pill
            now comes from its evidence lines (evidenceLinesPill). */
-        evidenceTypes: ['DCFS License', 'Staff Education Reports'],
+        /* Third line (Dec 2026): the ExceleRate Silver evidence is filed like any other
+           document. The line's `open` button opens the live page; Print / Save as PDF there,
+           then Upload the PDF on this line. Replaces the "Built from your records" row. */
+        evidenceTypes: ['DCFS License', 'Staff Education Reports',
+            { label: 'ExceleRate Silver',
+              open: { href: '/staff/silver-remaining.html',
+                      tip: 'Open the live ExceleRate Silver checklist (Standard 4, training, self-assessments). Print / Save as PDF there, then Upload the PDF here.' } }],
         // Staff education reports are printed from the Gateways Registry.
         forms: [{ label: 'Gateways Registry', href: 'https://registry.ilgateways.com' }],
-        generated: [{ label: 'ExceleRate Silver \u2013 What is left (Standard 4, training, self-assessments)',
-                      href: '/staff/silver-remaining.html',
-                      tip: 'Printable checklist, worked out live from the staff records and your latest credentials' }],
         evidence: 'DCFS license, staff education reports.'
     },
     {
@@ -4542,10 +4547,14 @@ const PICC_ITEMS = [
            [code] tags). All three are covered by ONE live document built from the records each
            time it is opened (rosters, this week's PI-hours staffing, and the DCFS ratio check
            per room). It replaced the typed CB4-PI-Hours-Ratios handout, which went stale. */
-        evidenceTypes: ['Classroom rosters', 'staffing schedules', 'DCFS ratio documentation'],
-        generated: [{ label: 'CB4 \u2013 PI Classroom Rosters, Staffing and DCFS Ratios (all three lines)',
-                      href: '/staff/cb4-ratios-live.html',
-                      tip: 'Built live from the rooms, the PI rosters and this week\u2019s Staff Scheduler. Print it to PDF to file it.' }],
+        /* ONE line since Dec 2026: the live page covers rosters, staffing and DCFS ratios in a
+           single document, so the card asks for that one PDF. Open it, Print / Save as PDF,
+           Upload it here. (The three old lines had nothing filed on them.) */
+        evidenceTypes: [
+            { label: 'CB4 \u2013 PI Classroom Rosters, Staffing and DCFS Ratios',
+              code: 'cb4-rosters-staffing-ratios',
+              open: { href: '/staff/cb4-ratios-live.html',
+                      tip: 'Open the live page built from the rooms, the PI rosters and this week\u2019s Staff Scheduler. Print / Save as PDF there, then Upload the PDF here.' } }],
         evidence: 'Classroom rosters, staffing schedules, DCFS ratio documentation.'
     },
     {
@@ -5594,7 +5603,10 @@ function evidenceTypesFor(item) {
             // `source`: an optional page that IS this document (a Handouts/ sheet), shown
             // on the line as a link so the document and its upload sit together.
             return { label: label, code: (t && t.code) || evidenceTypeCode(label),
-                     source: (t && typeof t === 'object' && t.source) || null };
+                     source: (t && typeof t === 'object' && t.source) || null,
+                     // `open`: a live page that BUILDS this document. Shown as an Open
+                     // button on the line: open it, Print / Save as PDF, Upload it here.
+                     open: (t && typeof t === 'object' && t.open) || null };
         });
     }
     if (!item.evidence) return [];
@@ -5660,7 +5672,10 @@ function evidenceListHtml(item, program) {
         /* A line's handout (t.source) is no longer a button on the line: it is listed in the
            "Handouts for this item" section under the evidence lines, in the same style as
            "Built from your records". */
-        var src = '';
+        var src = (t.open && /^\/staff\//.test(String(t.open.href || '')))
+            ? '<a class="picc-ev-up picc-ev-open" href="' + escapeHtml(t.open.href) + '" target="_blank" '
+              + 'title="' + escapeHtml(t.open.tip || 'Open') + '">Open</a>'
+            : '';
         return '<li class="picc-ev-row' + (on ? ' on' : '') + '">'
             + '<span class="picc-ev-tick">' + tickChar + '</span>'
             + '<span class="picc-ev-label">' + escapeHtml(t.label) + '</span>'
