@@ -400,7 +400,9 @@
                 && !/^\/staff\/office\.html$/i.test(u.pathname)
                 //   /staff/silver-remaining.html  the ExceleRate Silver checklist, opened from PI CB2;
                 //                                 it reads /api/staff and showed "no staff records" without it.
-                && !/^\/staff\/silver-remaining\.html$/i.test(u.pathname)) return;
+                && !/^\/staff\/silver-remaining\.html$/i.test(u.pathname)
+                //   /staff/cb4-ratios-live.html   the live CB4 rosters/staffing/ratios page, opened from PI CB4.
+                && !/^\/staff\/cb4-ratios-live\.html$/i.test(u.pathname)) return;
             window.CofpAuth.handoffToken();
         }, true);
     } catch (e) { /* no document (shouldn't happen for a page script) — skip */ }

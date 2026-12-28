@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CB4 – PI Classroom Rosters, Staffing and DCFS Ratios</title>
+<!--
+    PICC CB4 (staff to classroom ratios) in ONE live document: all three evidence lines of the
+    CB4 card (classroom rosters, staffing schedules, DCFS ratio documentation), built from the
+    records every time it is opened. Nothing here is typed; nothing needs updating by hand.
+
+      Rooms      dimClassrooms (/api/classrooms), the PI rooms (Type 'PI' or "PI" in the name).
+      Rosters    active PI children in each room (/api/students), youngest first.
+      Staffing   each room's linked teachers (Classrooms & Staffing) and their hours this week
+                 from the Staff Scheduler (/api/staff-schedule), falling back to the saved
+                 default schedule for anyone with no shifts saved this week.
+      Ratios     89 Ill. Adm. Code 407.190. A mixed-age group uses the ratio and group size of
+                 its YOUNGEST child (407.190(c)), worked out from the children's birth dates.
+
+    Opened from the CB4 card ("Built from your records"). Print it to PDF to file it.
+-->
+<style>
+    :root { --ink:#1f2430; --muted:#5b6170; --line:#c9cedb; --accent:#1f3d7a; --accent-soft:#eef2fa;
+            --good:#15803d; --good-bg:#f0fdf4; --bad:#b91c1c; --bad-bg:#fef2f2; --warn:#92400e; --warn-bg:#fffbeb; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; color: var(--ink); line-height: 1.45; background: #f1f3f7;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .sheet { max-width: 860px; margin: 24px auto; background: #fff; padding: 34px 44px 40px;
+        box-shadow: 0 4px 24px rgba(0,0,0,0.10); border-radius: 10px; }
+    header { border-bottom: 3px solid var(--accent); padding-bottom: 12px; }
+    header .item { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+    header h1 { margin: 4px 0 0; font-size: 1.28rem; }
+    header .code { margin: 5px 0 0; font-size: 0.8rem; color: var(--muted); }
+    header .center { margin: 8px 0 0; font-size: 0.86rem; font-weight: 700; }
+    header .center span { font-weight: 400; color: var(--muted); }
+    h2 { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--accent);
+        margin: 22px 0 8px; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
+    h3 { font-size: 0.95rem; margin: 14px 0 6px; color: var(--ink); }
+    p { margin: 0 0 8px; font-size: 0.9rem; }
+    table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 0.84rem; }
+    th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+    thead th { background: var(--accent-soft); font-weight: 700; }
+    td.c, th.c { text-align: center; }
+    .ok { color: var(--good); font-weight: 700; }
+    .no { color: var(--bad); font-weight: 700; }
+    .wn { color: var(--warn); font-weight: 700; }
+    .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.74rem; font-weight: 800; }
+    .pill.ok { background: var(--good-bg); } .pill.no { background: var(--bad-bg); } .pill.wn { background: var(--warn-bg); }
+    .room { break-inside: avoid; page-break-inside: avoid; }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+    .noprint { text-align: center; margin: 18px; }
+    .noprint button { font: inherit; font-weight: 700; background: var(--accent); color: #fff; border: none;
+        padding: 9px 20px; border-radius: 8px; cursor: pointer; margin: 0 4px; }
+    .noprint button.ghost { background: #fff; color: var(--accent); border: 1px solid #bfdbfe; }
+    #msg { padding: 30px; text-align: center; color: var(--muted); }
+    @media print {
+        @page { margin: 0; }
+        html, body { margin: 0; padding: 0; background: #fff; }
+        .noprint { display: none; }
+        .sheet { padding: 0.5in; margin: 0; max-width: none; box-shadow: none; border-radius: 0;
+            -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    }
+</style>
+</head>
+<body>
+
+<div class="noprint">
+    <button type="button" onclick="location.reload()">Refresh</button>
+    <button type="button" class="ghost" onclick="window.print()">&#128424; Print / Save as PDF</button>
+</div>
+
+<div class="sheet">
+    <header>
+        <div class="item">PICC Item CB4 &middot; Staff to classroom ratios</div>
+        <h1>PI Classroom Rosters, Staffing and DCFS Ratios</h1>
+        <p class="code">89 Ill. Adm. Code 407.190 (DCFS Licensing Standards for Day Care Centers) &middot; PI hours 9:30 a.m. &ndash; 12:00 p.m.</p>
+        <p class="center">Children of Promise Christian Dayschool <span>&middot; Millstadt, IL &middot; <span id="asOf"></span></span></p>
+    </header>
+    <div id="msg">Reading the rooms, rosters and schedule…</div>
+    <div id="out" style="display:none;"></div>
+</div>
+
+<script src="app.js"></script>
+<script src="/staff/auth.js"></script>
+<script>
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const PI_START = 9.5, PI_END = 12;
+
+// 89 Ill. Adm. Code 407.190, by the youngest child's age in months.
+function dcfsRule(months) {
+    if (months == null) return null;
+    if (months < 15) return { group: 'Infants (6 weeks–15 months)', ratio: 4, max: 12 };
+    if (months < 24) return { group: 'Toddlers (15–24 months)', ratio: 5, max: 15 };
+    if (months < 36) return { group: 'Two-year-olds (24–36 months)', ratio: 8, max: 16 };
+    return { group: 'Three-year-olds', ratio: 10, max: 20 };
+}
+function ageMonths(birth, asOf) {
+    const b = new Date(birth);
+    if (isNaN(b)) return null;
+    let m = (asOf.getFullYear() - b.getFullYear()) * 12 + (asOf.getMonth() - b.getMonth());
+    if (asOf.getDate() < b.getDate()) m--;
+    return m;
+}
+function ageText(m) { return m == null ? '—' : m < 24 ? m + ' mo' : Math.floor(m / 12) + ' yr ' + (m % 12) + ' mo'; }
+function monday(d) { const x = new Date(d); const k = (x.getDay() + 6) % 7; x.setDate(x.getDate() - k); return x; }
+function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+/* A scheduler shift reads like "7:00-4:00" or "9:00-5:30 @Infants", without am/pm. A start
+   before 6 is afternoon; an end at or before 6 is afternoon. Returns [start, end] in hours. */
+function parseShift(s) {
+    const m = String(s || '').match(/(\d{1,2})(?::(\d{2}))?\s*-\s*(\d{1,2})(?::(\d{2}))?/);
+    if (!m) return null;
+    let a = +m[1] + (+(m[2] || 0)) / 60, b = +m[3] + (+(m[4] || 0)) / 60;
+    if (a < 6) a += 12;
+    if (b <= 6.5) b += 12;
+    if (b <= a) b += 12;
+    return [a, b];
+}
+const fmtT = h => { const hh = Math.floor(h), mm = Math.round((h - hh) * 60); const p = hh >= 12 ? 'pm' : 'am'; return ((hh + 11) % 12 + 1) + ':' + String(mm).padStart(2, '0') + p; };
+function coversPi(shift) { const t = parseShift(shift); return !!t && t[0] <= PI_START && t[1] >= PI_END; }
+
+async function getJson(url) {
+    const r = await apiFetch(url);
+    if (!r.ok) throw new Error(url + ' answered ' + r.status);
+    return r.json();
+}
+
+(async function () {
+    const msg = document.getElementById('msg'), out = document.getElementById('out');
+    try {
+        const today = new Date();
+        document.getElementById('asOf').textContent = 'As of ' + today.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+        const wk = iso(monday(today));
+        const [rooms, kids, staff, week, def] = await Promise.all([
+            getJson('/api/classrooms'), getJson('/api/students'), getJson('/api/staff'),
+            getJson('/api/staff-schedule?weekStart=' + wk),
+            getJson('/api/schedule-default').catch(() => ({ rows: [] }))
+        ]);
+        if (!Array.isArray(rooms) || !rooms.length) throw new Error('no classrooms came back — this tab is probably not signed in');
+        if (!Array.isArray(staff)) throw new Error('the staff list could not be read');
+
+        const piRooms = rooms.filter(r => /^PI$/i.test(String(r.Type || '').trim()) || /\bPI\b/.test(String(r.Room || '')))
+            .sort((a, b) => (+a.RoomNumber) - (+b.RoomNumber));
+        const weekRows = (week && week.rows) || [], defRows = (def && def.rows) || [];
+        const closed = String((week && week.noSchoolDays) || '');   // 0-4 MCS closed, 5-9 C of P closed
+        const centreClosed = DAYS.map((d, i) => closed.indexOf(String(i + 5)) !== -1);
+        const shiftOf = (id, day) => {
+            const w = weekRows.find(x => String(x.StaffId) === String(id));
+            if (w && DAYS.some(d => String(w[d] || '').trim())) return { v: w[day] || '', src: 'week' };
+            const d = defRows.find(x => String(x.StaffId) === String(id));
+            return { v: d ? (d[day] || '') : '', src: d ? 'default' : 'none' };
+        };
+
+        let h = '';
+        // ── Summary ──────────────────────────────────────────────────────────
+        const summary = [];
+        const sections = piRooms.map(room => {
+            const rn = String(room.RoomNumber);
+            const roster = (Array.isArray(kids) ? kids : []).filter(s => String(s.RoomNumber) === rn
+                && /^yes$/i.test(String(s.Active || '')) && String(s.PFA_PI_na || '').toUpperCase() === 'PI')
+                .map(s => ({ s: s, m: ageMonths(s.Birth_date, today) }))
+                .sort((a, b) => (a.m == null ? 999 : a.m) - (b.m == null ? 999 : b.m));
+            const youngest = roster.find(x => x.m != null);
+            const rule = dcfsRule(youngest ? youngest.m : null);
+            const needed = rule ? Math.ceil(roster.length / rule.ratio) : null;
+            const linked = staff.filter(p => String(p.RoomNumber) === rn || String(p.SecondaryRoomNumber) === rn
+                || String(room.Teacher1Id) === String(p.Id) || String(room.Teacher2Id) === String(p.Id));
+            const perDay = DAYS.map((d, i) => centreClosed[i] ? null : linked.filter(p => coversPi(shiftOf(p.Id, d).v)).length);
+            const open = perDay.filter(x => x !== null);
+            const minStaff = open.length ? Math.min.apply(null, open) : null;
+            const overMax = rule && roster.length > rule.max;
+            const overCap = (+room.DCFSCapacity || 0) && roster.length > +room.DCFSCapacity;
+            const ok = rule && needed != null && minStaff != null && minStaff >= Math.max(needed, roster.length ? 1 : 0) && !overMax && !overCap;
+            summary.push({ room, roster, rule, needed, minStaff, ok, overMax, overCap });
+
+            let s = '<div class="room"><h3>' + esc(room.Room) + ' <span class="muted">(Room ' + esc(rn) + ', licensed for ' + esc(room.DCFSCapacity || '—') + ')</span></h3>';
+            // Roster
+            s += '<table><thead><tr><th style="width:34px;" class="c">#</th><th>Child (classroom roster)</th><th style="width:110px;">Age today</th><th style="width:110px;">Birth date</th></tr></thead><tbody>'
+                + (roster.length ? roster.map((x, i) => '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(x.s.Last_Name + ', ' + x.s.First_Name) + '</td><td>'
+                    + esc(ageText(x.m)) + '</td><td>' + esc(String(x.s.Birth_date || '').slice(0, 10)) + '</td></tr>').join('')
+                    : '<tr><td colspan="4" class="muted">No active PI children in this room.</td></tr>')
+                + '</tbody></table>';
+            // Staffing
+            s += '<table><thead><tr><th>Staff (staffing schedule, this week)</th>' + DAYS.map((d, i) => '<th class="c" style="width:92px;">' + d
+                + (centreClosed[i] ? '<br><span class="muted">closed</span>' : '') + '</th>').join('') + '</tr></thead><tbody>'
+                + (linked.length ? linked.map(p => '<tr><td>' + esc(p.Name) + '<br><span class="muted">' + esc(p.Role || '') + '</span></td>'
+                    + DAYS.map((d, i) => {
+                        if (centreClosed[i]) return '<td class="c muted">—</td>';
+                        const sh = shiftOf(p.Id, d), t = parseShift(sh.v);
+                        if (!t) return '<td class="c muted">' + (String(sh.v).trim() ? esc(sh.v) : 'off') + '</td>';
+                        const cov = coversPi(sh.v);
+                        return '<td class="c ' + (cov ? 'ok' : 'wn') + '">' + esc(fmtT(t[0]) + '–' + fmtT(t[1]))
+                            + (sh.src === 'default' ? '<br><span class="muted">usual week</span>' : '') + '</td>';
+                    }).join('') + '</tr>').join('')
+                    : '<tr><td colspan="6" class="no">No staff are linked to this room on Classrooms &amp; Staffing.</td></tr>')
+                + '<tr><th>In the room for all of 9:30–12:00</th>' + perDay.map(n => n === null ? '<td class="c muted">—</td>'
+                    : '<td class="c ' + (needed != null && n >= Math.max(needed, roster.length ? 1 : 0) ? 'ok' : 'no') + '">' + n + '</td>').join('') + '</tr>'
+                + '</tbody></table>';
+            // Ratio
+            s += '<table><tbody><tr><th style="width:38%;">DCFS ratio used (youngest child)</th><td>' + (rule ? esc(rule.group) + ': 1 : ' + rule.ratio + ', group of ' + rule.max + ' at most'
+                    : '<span class="wn">No birth dates on file, so the ratio cannot be worked out.</span>') + '</td></tr>'
+                + '<tr><th>Children enrolled</th><td>' + roster.length + (overCap ? ' <span class="no">— over the licensed capacity of ' + esc(room.DCFSCapacity) + '</span>' : '')
+                    + (overMax ? ' <span class="no">— over the DCFS group size of ' + rule.max + '</span>' : '') + '</td></tr>'
+                + '<tr><th>Staff needed</th><td>' + (needed == null ? '—' : needed + ' (' + roster.length + ' ÷ ' + rule.ratio + ', rounded up)') + '</td></tr>'
+                + '<tr><th>Result</th><td>' + (ok ? '<span class="pill ok">✓ Meets ratio every day this week</span>'
+                    : '<span class="pill no">Check this room</span> <span class="muted">' + esc(minStaff == null ? 'no open days this week' : 'fewest staff on a day: ' + minStaff) + '</span>') + '</td></tr>'
+                + '</tbody></table></div>';
+            return s;
+        });
+
+        h += '<h2>Summary</h2><table><thead><tr><th>PI classroom</th><th class="c">Children</th><th>Ratio used</th><th class="c">Staff needed</th><th class="c">Fewest staff on a day</th><th class="c">Result</th></tr></thead><tbody>'
+            + (summary.length ? summary.map(x => '<tr><td>' + esc(x.room.Room) + '</td><td class="c">' + x.roster.length + '</td><td>' + (x.rule ? '1 : ' + x.rule.ratio : '—')
+                + '</td><td class="c">' + (x.needed == null ? '—' : x.needed) + '</td><td class="c">' + (x.minStaff == null ? '—' : x.minStaff) + '</td><td class="c">'
+                + (x.ok ? '<span class="pill ok">✓ Meets</span>' : '<span class="pill no">Check</span>') + '</td></tr>').join('')
+                : '<tr><td colspan="6" class="no">No PI classrooms found in Classrooms &amp; Staffing.</td></tr>')
+            + '</tbody></table>'
+            + '<p class="muted">Each PI room is staffed for the whole 9:30–12:00 PI block at or better than the DCFS ratio for its youngest child '
+            + '(89 Ill. Adm. Code 407.190(c)). Week of ' + esc(new Date(wk + 'T00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))
+            + '. Shifts marked <i>usual week</i> come from the saved default schedule because nothing was saved for that person this week.</p>';
+        h += '<h2>Classroom rosters, staffing and ratio, by room</h2>' + sections.join('');
+        h += '<h2>DCFS ratios (89 Ill. Adm. Code 407.190)</h2><table><thead><tr><th>Age group</th><th class="c">Staff to child ratio</th><th class="c">Maximum group size</th></tr></thead><tbody>'
+            + '<tr><td>Infants (6 weeks to 15 months)</td><td class="c">1 : 4</td><td class="c">12</td></tr>'
+            + '<tr><td>Toddlers (15 to 24 months)</td><td class="c">1 : 5</td><td class="c">15</td></tr>'
+            + '<tr><td>Two-year-olds (24 to 36 months)</td><td class="c">1 : 8</td><td class="c">16</td></tr></tbody></table>';
+
+        out.innerHTML = h;
+        out.style.display = '';
+        msg.style.display = 'none';
+    } catch (err) {
+        // Say so plainly; an empty page would read as "no children, no staff".
+        msg.style.color = '#b91c1c'; msg.style.fontWeight = '700';
+        msg.textContent = 'Could not read the records (' + (err.message || err) + '). Sign in at /me and reload.';
+    }
+})();
+</script>
+</body>
+</html>

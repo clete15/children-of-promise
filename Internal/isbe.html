@@ -4539,16 +4539,13 @@ const PICC_ITEMS = [
         num: 'CB4', title: 'Staff to classroom ratios',
         requires: 'Ratios meet the standard for DCFS Licensed Child Care Centers in every PI classroom.',
         /* Same three lines as before (labels unchanged, so files already filed keep their
-           [code] tags). The ratio line carries the CB4 sheet as its source document. */
-        evidenceTypes: [
-            'Classroom rosters',
-            'staffing schedules',
-            { label: 'DCFS ratio documentation',
-              source: { href: '/staff/handouts/CB4-PI-Hours-Ratios.html',
-                        label: 'Open handout',
-                        title: 'CB4 \u2013 Staff to Child Ratios During PI Hours',
-                        tip: 'The CB4 ratio sheet for PI hours. Print it to PDF, then Upload it on this line. Red asterisks mark what changes when rooms are finalized.' } }
-        ],
+           [code] tags). All three are covered by ONE live document built from the records each
+           time it is opened (rosters, this week's PI-hours staffing, and the DCFS ratio check
+           per room). It replaced the typed CB4-PI-Hours-Ratios handout, which went stale. */
+        evidenceTypes: ['Classroom rosters', 'staffing schedules', 'DCFS ratio documentation'],
+        generated: [{ label: 'CB4 \u2013 PI Classroom Rosters, Staffing and DCFS Ratios (all three lines)',
+                      href: '/staff/cb4-ratios-live.html',
+                      tip: 'Built live from the rooms, the PI rosters and this week\u2019s Staff Scheduler. Print it to PDF to file it.' }],
         evidence: 'Classroom rosters, staffing schedules, DCFS ratio documentation.'
     },
     {
