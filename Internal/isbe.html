@@ -4587,18 +4587,32 @@ const PICC_ITEMS = [
             + 'an infant and early childhood mental health consultant) through a written Behavior Support Plan on the ISBE template. Only if '
             + 'that fails, a Program Transition Plan on the ISBE template moves the child to a more suitable setting, planned with the family; '
             + 'PI-funded children\u2019s plans are entered in ISBE SIS. We have no separate Policies and Procedures Manual: the written policy is '
-            + 'the CB8 Suspension and Expulsion Prevention Policy (Open handout on the second line), summarized in Employee Handbook \u00a714.4.1 '
-            + 'and Parent Handbook \u00a7\u00a710.4\u201310.5. File the signed policy on "suspension and expulsion policy" and the Employee Handbook '
-            + 'on "Policies and procedures manual". A child\u2019s own Behavior Support Plan belongs in Child Files, not here.',
-        /* Same two labels as before (so filed files keep their [code] tags); the second line
-           now offers the policy handout, like CB3's Curriculum Identification line. */
-        evidenceTypes: [
-            'Policies and procedures manual',
-            { label: 'suspension and expulsion policy',
-              source: { href: '/staff/handouts/CB8-Suspension-Expulsion-Prevention-Policy.html',
-                        label: 'Open handout',
-                        title: 'CB8 \u2013 Suspension and Expulsion Prevention Policy 2026\u201327',
-                        tip: 'The written 2026\u201327 policy. Sign it on screen, print it to PDF, then Upload it on this line.' } }
+            + 'the CB8 Suspension and Expulsion Prevention Policy, summarized in Employee Handbook \u00a714.4.1 (staff) and Parent Handbook '
+            + '\u00a7\u00a710.4\u201310.5 (families, at enrollment). All are linked below. A child\u2019s own Behavior Support Plan belongs in '
+            + 'Child Files, not here.',
+        /* LINKS ONLY (Dec 2026, on request): CB8's evidence is our own written policy, which
+           lives in the repo and is always current, so the card links to it instead of asking
+           for an upload. `linksOnly` turns off the upload lines and the "Other files" filing
+           picker; any file still in the CB8 folder is listed plainly under "Evidence on file".
+           The ISBE plan templates (Handouts/ISBE-Forms/) are linked too, because the policy
+           requires them for any child who needs a plan. */
+        linksOnly: true,
+        generated: [
+            { label: 'Suspension and Expulsion Prevention Policy 2026\u201327 (the written policy)',
+              href: '/staff/handouts/CB8-Suspension-Expulsion-Prevention-Policy.html',
+              tip: 'Our written policy for staff under PA 100-0105 and 23 Ill. Adm. Code 2050 Subpart D' },
+            { label: 'Employee Handbook \u00a714.4.1 \u2013 Suspension and Expulsion Prevention (policies and procedures manual)',
+              href: '/pas/employee-handbook-2026.html#suspension-expulsion',
+              tip: 'The staff policies and procedures, in the Employee Handbook' },
+            { label: 'Parent Handbook \u00a710.5 \u2013 Suspension and Expulsion (families notified at enrollment)',
+              href: '/pas/parent-handbook-2026.html#suspension-expulsion',
+              tip: 'What families are told at enrollment' },
+            { label: 'ISBE 37-50B \u2013 ECBG Behavior Support Plan (blank form)',
+              href: '/staff/handouts/ISBE-Forms/ISBE%2037-50B%20ECBG%20Behavior%20Support%20Plan.pdf',
+              tip: 'ISBE\u2019s required template, fillable PDF' },
+            { label: 'ISBE 37-50A \u2013 ECBG Program Transition Plan (blank form)',
+              href: '/staff/handouts/ISBE-Forms/ISBE%2037-50A%20ECBG%20Program%20Transition%20Plan.pdf',
+              tip: 'ISBE\u2019s required template, fillable PDF' }
         ],
         evidence: 'Policies and procedures manual, suspension and expulsion policy.'
     },
@@ -5572,6 +5586,8 @@ function evidenceTypeCode(label) {
         .split('-').slice(0, 4).join('-') || 'evidence';
 }
 function evidenceTypesFor(item) {
+    // A links-only item (CB8) has no upload lines at all: its evidence is linked documents.
+    if (item.linksOnly) return [];
     if (Array.isArray(item.evidenceTypes) && item.evidenceTypes.length) {
         return item.evidenceTypes.map(function (t) {
             var label = typeof t === 'string' ? t : t.label;
@@ -5608,6 +5624,7 @@ function evidenceTypeOnFile(num, code) {
    comma-joined "Evidence:" sentence. `program` is 'PI' or 'PFA' so the upload files
    into the right programme's visit folder. */
 function evidenceListHtml(item, program) {
+    if (item.linksOnly) return linkedDocsHtml(item.generated, 'Evidence', 'open to view \u2014 always current, nothing to upload');
     var types = evidenceTypesFor(item);
     if (!types.length) return '';
     var ready = docIndexState === 'ready';
@@ -5695,21 +5712,8 @@ function evidenceListHtml(item, program) {
        documents but with an Open button instead of Update / Rename / remove, and NOT counted
        in "x of n on file": there is nothing to upload, it is always current. Same-origin
        pages under /staff/, so no noopener (the new tab keeps the sign-in). */
-    var docRow = function (g) {
-        return '<li style="display:flex;align-items:center;">'
-            + '<a style="flex:1;min-width:0;" href="' + escapeHtml(g.href) + '" target="_blank" title="' + escapeHtml(g.tip || '') + '">'
-            + '<span>' + escapeHtml(g.label) + '</span></a>'
-            + '<a class="picc-doc-upd" style="text-decoration:none;" href="' + escapeHtml(g.href) + '" target="_blank" '
-            + 'title="' + escapeHtml(g.tip || 'Open') + '">Open</a></li>';
-    };
-    var docSection = function (list, title, note) {
-        return list.length
-            ? '<div class="picc-evidence-hint" style="margin-top:10px;"><strong>' + title + '</strong>'
-              + ' <span style="color:#94a3b8;">\u2014 ' + note + '</span>'
-              + '<ul class="picc-ev-files" style="margin-top:6px;">' + list.map(docRow).join('') + '</ul></div>'
-            : '';
-    };
-    var gen = (item.generated || []).filter(function (g) { return /^\/staff\//.test(String(g.href || '')); });
+    var docSection = linkedDocsHtml;
+    var gen = item.generated || [];
     /* A line's printable handout (its `source`) is listed the same way, in its own section
        under the evidence lines, rather than as an "Open handout" button squeezed onto the
        line. The line itself still takes the upload of the printed, signed copy. */
@@ -5721,6 +5725,25 @@ function evidenceListHtml(item, program) {
         + '<ul class="picc-ev-list">' + rows + '</ul></div>' + genHtml;
 }
 
+/* A list of same-origin documents (item.generated), each with an Open button and no
+   Update / Rename / remove: nothing to upload, always current. Only /staff/ and /pas/
+   pages, so no noopener (the new tab keeps the sign-in). Used under the evidence lines
+   ("Built from your records") and as the whole Evidence block of a links-only item. */
+function linkedDocsHtml(list, title, note) {
+    list = (list || []).filter(function (g) { return /^\/(staff|pas)\//.test(String(g.href || '')); });
+    if (!list.length) return '';
+    var row = function (g) {
+        return '<li style="display:flex;align-items:center;">'
+            + '<a style="flex:1;min-width:0;" href="' + escapeHtml(g.href) + '" target="_blank" title="' + escapeHtml(g.tip || '') + '">'
+            + '<span>' + escapeHtml(g.label) + '</span></a>'
+            + '<a class="picc-doc-upd" style="text-decoration:none;" href="' + escapeHtml(g.href) + '" target="_blank" '
+            + 'title="' + escapeHtml(g.tip || 'Open') + '">Open</a></li>';
+    };
+    return '<div class="picc-evidence-hint" style="margin-top:10px;"><strong>' + title + '</strong>'
+        + ' <span style="color:#94a3b8;">\u2014 ' + note + '</span>'
+        + '<ul class="picc-ev-files" style="margin-top:6px;">' + list.map(row).join('') + '</ul></div>';
+}
+
 /* Status pill for an item that has its OWN evidence lines (an explicit evidenceTypes
    list, e.g. CB1, CB2): how many of those lines have a file on them. Returns null for
    any other item, which then keeps the status it always had.
@@ -5730,6 +5753,8 @@ function evidenceListHtml(item, program) {
    "2 of 5" there would be a grade nobody set. And it waits for the library to load:
    until then it says "checking", never a confident "0 of 8" (sql-reads.md). */
 function evidenceLinesPill(item) {
+    // Links-only: the evidence is our own linked policy, which always exists.
+    if (item.linksOnly) return statusPill('ok', 'policy linked');
     if (!Array.isArray(item.evidenceTypes) || !item.evidenceTypes.length) return null;
     if (docIndexState === 'failed') return statusPill('info', 'library not readable');
     if (docIndexState !== 'ready') return statusPill('none', 'checking files\u2026');

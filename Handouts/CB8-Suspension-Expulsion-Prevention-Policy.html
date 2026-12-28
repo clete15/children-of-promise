@@ -13,9 +13,9 @@
     and the Parent Handbook (10.4-10.5) summarise it and point here, so the three say the
     same thing.
 
-    Sign it on screen, print it to PDF, and Upload it on the CB8 card's "suspension and
-    expulsion policy" line (ISBE page -> PI Compliance -> CB8). That line has an
-    "Open handout" button pointing here.
+    The CB8 card (ISBE page -> PI Compliance -> CB8) links straight here; nothing is uploaded
+    and there is no signature line (removed on request, Dec 2026). The ISBE templates it
+    names are kept in Handouts/ISBE-Forms/.
 
     Built from (Dec 2026):
       - Public Act 100-0105, 105 ILCS 5/2-3.71(a)(7)
@@ -58,12 +58,7 @@
     th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
     th { background: var(--accent-soft); width: 27%; font-weight: 700; color: var(--ink); }
 
-    .sign { margin-top: 12px; display: flex; gap: 26px; }
-    .sign div { flex: 1 1 0; }
-    .sign input { font: inherit; font-size: 0.95rem; color: var(--ink); width: 100%; height: 30px;
-        border: none; border-bottom: 1px solid var(--ink); background: transparent; padding: 0 3px; }
-    .sign input:focus { outline: none; background: var(--accent-soft); }
-    .sign .lbl { font-size: 0.76rem; color: var(--muted); margin-top: 4px; }
+    a { color: var(--accent); }
 
     footer { margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--line);
         font-size: 0.74rem; color: var(--muted); }
@@ -76,8 +71,8 @@
         body { background: #fff; }
         .noprint { display: none; }
         h2 { margin: 14px 0 6px; }
-        table, .lead, .sign { break-inside: avoid; page-break-inside: avoid; }
-        .sign input { background: #fff; }
+        table, .lead { break-inside: avoid; page-break-inside: avoid; }
+        a { color: var(--ink); text-decoration: none; }
     }
 
     /* no-browser-header-footer */
@@ -98,9 +93,8 @@
 
 <div class="noprint">
     <button onclick="window.print()">&#128424; Print / Save as PDF</button>
-    <div class="hint">Sign below, print to PDF and Upload it on the CB8
-        &ldquo;suspension and expulsion policy&rdquo; line. File as
-        <b>CB8 - Suspension and Expulsion Prevention Policy 2026-27.pdf</b>.</div>
+    <div class="hint">Linked from the CB8 card on the ISBE page. Print to PDF only if a paper or
+        SharePoint copy is wanted.</div>
 </div>
 
 <div class="sheet">
@@ -214,11 +208,11 @@
         in the child&rsquo;s file. A monitor may ask to see the plan of any child who has one. This policy is reviewed
         every year before the program year starts.</p>
 
-    <h2>Adopted</h2>
-    <div class="sign">
-        <div><input type="text" aria-label="Director signature" autocomplete="off"><div class="lbl">Director</div></div>
-        <div><input type="text" aria-label="Date adopted" autocomplete="off"><div class="lbl">Date adopted</div></div>
-    </div>
+    <h2>ISBE forms used</h2>
+    <ul>
+        <li><a href="/staff/handouts/ISBE-Forms/ISBE%2037-50B%20ECBG%20Behavior%20Support%20Plan.pdf" target="_blank">ISBE 37-50B ECBG Behavior Support Plan</a></li>
+        <li><a href="/staff/handouts/ISBE-Forms/ISBE%2037-50A%20ECBG%20Program%20Transition%20Plan.pdf" target="_blank">ISBE 37-50A ECBG Program Transition Plan</a></li>
+    </ul>
 
     <footer>Effective for the 2026&ndash;27 program year. Summarized in the Employee Handbook &sect;14.4.1 and the
         Parent Handbook &sect;&sect;10.4&ndash;10.5. Source: ISBE, <em>FAQ: Behavior Support and Program Transition
