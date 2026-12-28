@@ -17,7 +17,9 @@
       Ratios     89 Ill. Adm. Code 407.190. A mixed-age group uses the ratio and group size of
                  its YOUNGEST child (407.190(c)), worked out from the children's birth dates.
 
-    Opened from the CB4 card ("Built from your records"). Print it to PDF to file it.
+    Opened from the CB4 card's Open button. Print it to PDF and Upload it on that line.
+    "Edit PI hours" lets the office enter who is in each PI room 9:30-12:00 where the Staff
+    Scheduler's whole-shift hours do not show it (saved centre-wide; see loadPiHours).
 -->
 <style>
     :root { --ink:#1f2430; --muted:#5b6170; --line:#c9cedb; --accent:#1f3d7a; --accent-soft:#eef2fa;
@@ -54,6 +56,14 @@
         padding: 9px 20px; border-radius: 8px; cursor: pointer; margin: 0 4px; }
     .noprint button.ghost { background: #fff; color: var(--accent); border: 1px solid #bfdbfe; }
     #msg { padding: 30px; text-align: center; color: var(--muted); }
+    /* Edit PI hours (screen only; the page is never printed in edit mode). */
+    .pi-in { width: 100%; font: inherit; font-size: 0.8rem; padding: 3px 4px; border: 1px dashed #93a4c7; border-radius: 4px; text-align: center; }
+    .pi-in:focus { outline: 2px solid var(--accent); border-style: solid; }
+    .edit-tools { margin-top: 4px; }
+    .edit-tools button { font: inherit; font-size: 0.7rem; font-weight: 700; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--accent);
+        background: var(--accent); color: #fff; cursor: pointer; }
+    .edit-tools button.ghost { background: #fff; color: var(--accent); }
+    @media print { .edit-tools, .pi-in { display: none; } }
     @media print {
         @page { margin: 0; }
         html, body { margin: 0; padding: 0; background: #fff; }
@@ -68,6 +78,8 @@
 <div class="noprint">
     <button type="button" onclick="location.reload()">Refresh</button>
     <button type="button" class="ghost" onclick="window.print()">&#128424; Print / Save as PDF</button>
+    <button type="button" class="ghost" id="editBtn" hidden onclick="toggleEdit()">Edit PI hours</button>
+    <div id="editMsg" class="muted" style="margin-top:8px;" aria-live="polite"></div>
 </div>
 
 <div class="sheet">
@@ -127,8 +139,73 @@ async function getJson(url) {
     return r.json();
 }
 
+/* ── PI hours entered on this page ──────────────────────────────────────────────
+   The Staff Scheduler holds each person's whole shift, which is not always who is IN the
+   PI room for 9:30-12:00 (a teacher scheduled 4:00-5:30 may still be the PI teacher in the
+   morning). So the office can enter a person's PI-room hours here ("Edit PI hours"). They are
+   saved centre-wide in SiteSettings, one key per person ("cb4hours.<StaffId>", Mon..Fri joined
+   by ';' so the value stays far under the 256-character text-read limit), and they win over
+   the scheduler for that person and day. A blank day falls back to the scheduler; "off" means
+   not in the room. Cells that came from here are marked "PI hours" on the printout. */
+const PI_KEY = id => 'cb4hours.' + id;
+let piHours = {};            // StaffId -> [Mon..Fri] strings
+let piHoursState = 'loading'; // 'ready' | 'failed'
+let editing = false;
+let DATA = null;
+
+async function loadPiHours() {
+    try {
+        const all = await getJson('/api/site-settings');
+        piHours = {};
+        Object.keys(all || {}).forEach(k => {
+            const m = /^cb4hours\.(\d+)$/.exec(k);
+            if (!m) return;
+            const days = String(all[k] || '').split(';');
+            if (days.some(d => d.trim())) piHours[m[1]] = DAYS.map((_, i) => (days[i] || '').trim());
+        });
+        piHoursState = 'ready';
+    } catch (e) { piHours = {}; piHoursState = 'failed'; }
+}
+async function savePiHours(id, days) {
+    const value = days.some(d => String(d || '').trim()) ? days.map(d => String(d || '').trim()).join(';') : '';
+    const r = await apiFetch('/api/site-settings', { method: 'POST', body: JSON.stringify({ key: PI_KEY(id), value: value }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.success) throw new Error(d.error || ('HTTP ' + r.status));
+    if (value) piHours[String(id)] = DAYS.map((_, i) => (days[i] || '').trim()); else delete piHours[String(id)];
+}
+async function setPiCell(id, dayIdx, value) {
+    const cur = (piHours[String(id)] || DAYS.map(() => '')).slice();
+    cur[dayIdx] = String(value || '').trim();
+    // Saved without redrawing, so tabbing on to the next box keeps its place; the counts
+    // and results recalculate when "Done editing" is pressed.
+    const note = document.getElementById('editMsg');
+    try { await savePiHours(id, cur); note.textContent = '\u2713 Saved. Press Done editing to recalculate.'; note.style.color = '#15803d'; }
+    catch (e) { note.textContent = 'Could not save: ' + (e.message || e); note.style.color = '#b91c1c'; }
+}
+async function setPiWeek(id) {
+    await saveAndRender(id, DAYS.map(() => '9:30-12:00'));
+}
+async function clearPi(id) {
+    await saveAndRender(id, DAYS.map(() => ''));
+}
+async function saveAndRender(id, days) {
+    const note = document.getElementById('editMsg');
+    try { await savePiHours(id, days); note.textContent = '\u2713 Saved.'; note.style.color = '#15803d'; }
+    catch (e) { note.textContent = 'Could not save: ' + (e.message || e); note.style.color = '#b91c1c'; }
+    render();
+}
+function toggleEdit() {
+    editing = !editing;
+    document.getElementById('editBtn').textContent = editing ? 'Done editing' : 'Edit PI hours';
+    document.getElementById('editMsg').textContent = editing
+        ? 'Type a person\u2019s hours in the PI room for a day (e.g. 9:30-12:00), "off", or leave blank to use the Staff Scheduler. Saves as you leave each box.'
+        : '';
+    document.getElementById('editMsg').style.color = '';
+    render();
+}
+
 (async function () {
-    const msg = document.getElementById('msg'), out = document.getElementById('out');
+    const msg = document.getElementById('msg');
     try {
         const today = new Date();
         document.getElementById('asOf').textContent = 'As of ' + today.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
@@ -136,17 +213,34 @@ async function getJson(url) {
         const [rooms, kids, staff, week, def] = await Promise.all([
             getJson('/api/classrooms'), getJson('/api/students'), getJson('/api/staff'),
             getJson('/api/staff-schedule?weekStart=' + wk),
-            getJson('/api/schedule-default').catch(() => ({ rows: [] }))
+            getJson('/api/schedule-default').catch(() => ({ rows: [] })),
+            loadPiHours()
         ]);
         if (!Array.isArray(rooms) || !rooms.length) throw new Error('no classrooms came back — this tab is probably not signed in');
         if (!Array.isArray(staff)) throw new Error('the staff list could not be read');
+        DATA = { today, wk, rooms, kids, staff, week, def };
+        document.getElementById('editBtn').hidden = piHoursState !== 'ready';
+        render();
+    } catch (err) {
+        // Say so plainly; an empty page would read as "no children, no staff".
+        msg.style.color = '#b91c1c'; msg.style.fontWeight = '700';
+        msg.textContent = 'Could not read the records (' + (err.message || err) + '). Sign in at /me and reload.';
+    }
+})();
 
+function render() {
+    const msg = document.getElementById('msg'), out = document.getElementById('out');
+    const { today, wk, rooms, kids, staff, week, def } = DATA;
+    {
         const piRooms = rooms.filter(r => /^PI$/i.test(String(r.Type || '').trim()) || /\bPI\b/.test(String(r.Room || '')))
             .sort((a, b) => (+a.RoomNumber) - (+b.RoomNumber));
         const weekRows = (week && week.rows) || [], defRows = (def && def.rows) || [];
         const closed = String((week && week.noSchoolDays) || '');   // 0-4 MCS closed, 5-9 C of P closed
         const centreClosed = DAYS.map((d, i) => closed.indexOf(String(i + 5)) !== -1);
         const shiftOf = (id, day) => {
+            const ph = piHours[String(id)];
+            const pv = ph ? ph[DAYS.indexOf(day)] : '';
+            if (pv) return { v: /^off$/i.test(pv) ? '' : pv, src: 'pi', raw: pv };
             const w = weekRows.find(x => String(x.StaffId) === String(id));
             if (w && DAYS.some(d => String(w[d] || '').trim())) return { v: w[day] || '', src: 'week' };
             const d = defRows.find(x => String(x.StaffId) === String(id));
@@ -185,14 +279,24 @@ async function getJson(url) {
             // Staffing
             s += '<table><thead><tr><th>Staff (staffing schedule, this week)</th>' + DAYS.map((d, i) => '<th class="c" style="width:92px;">' + d
                 + (centreClosed[i] ? '<br><span class="muted">closed</span>' : '') + '</th>').join('') + '</tr></thead><tbody>'
-                + (linked.length ? linked.map(p => '<tr><td>' + esc(p.Name) + '<br><span class="muted">' + esc(p.Role || '') + '</span></td>'
+                + (linked.length ? linked.map(p => '<tr><td>' + esc(p.Name) + '<br><span class="muted">' + esc(p.Role || '') + '</span>'
+                    + (editing ? '<div class="edit-tools"><button type="button" onclick="setPiWeek(' + (+p.Id) + ')">9:30–12:00 every day</button>'
+                        + (piHours[String(p.Id)] ? ' <button type="button" class="ghost" onclick="clearPi(' + (+p.Id) + ')">Use scheduler</button>' : '') + '</div>' : '')
+                    + '</td>'
                     + DAYS.map((d, i) => {
                         if (centreClosed[i]) return '<td class="c muted">—</td>';
                         const sh = shiftOf(p.Id, d), t = parseShift(sh.v);
-                        if (!t) return '<td class="c muted">' + (String(sh.v).trim() ? esc(sh.v) : 'off') + '</td>';
+                        if (editing) {
+                            const mine = (piHours[String(p.Id)] || [])[i] || '';
+                            const ph = mine ? '' : (t ? (fmtT(t[0]) + '-' + fmtT(t[1])).replace(/[ap]m/g, '') : (String(sh.v).trim() || 'off'));
+                            return '<td class="c"><input class="pi-in" value="' + esc(mine) + '" placeholder="' + esc(ph) + '" '
+                                + 'aria-label="' + esc(p.Name + ' ' + d) + ' PI hours" onchange="setPiCell(' + (+p.Id) + ',' + i + ',this.value)"></td>';
+                        }
+                        const tag = sh.src === 'pi' ? '<br><span class="muted">PI hours</span>'
+                            : sh.src === 'default' ? '<br><span class="muted">usual week</span>' : '';
+                        if (!t) return '<td class="c muted">' + (String(sh.v).trim() ? esc(sh.v) : 'off') + tag + '</td>';
                         const cov = coversPi(sh.v);
-                        return '<td class="c ' + (cov ? 'ok' : 'wn') + '">' + esc(fmtT(t[0]) + '–' + fmtT(t[1]))
-                            + (sh.src === 'default' ? '<br><span class="muted">usual week</span>' : '') + '</td>';
+                        return '<td class="c ' + (cov ? 'ok' : 'wn') + '">' + esc(fmtT(t[0]) + '–' + fmtT(t[1])) + tag + '</td>';
                     }).join('') + '</tr>').join('')
                     : '<tr><td colspan="6" class="no">No staff are linked to this room on Classrooms &amp; Staffing.</td></tr>')
                 + '<tr><th>In the room for all of 9:30–12:00</th>' + perDay.map(n => n === null ? '<td class="c muted">—</td>'
@@ -218,7 +322,8 @@ async function getJson(url) {
             + '</tbody></table>'
             + '<p class="muted">Each PI room is staffed for the whole 9:30–12:00 PI block at or better than the DCFS ratio for its youngest child '
             + '(89 Ill. Adm. Code 407.190(c)). Week of ' + esc(new Date(wk + 'T00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))
-            + '. Shifts marked <i>usual week</i> come from the saved default schedule because nothing was saved for that person this week.</p>';
+            + '. Hours marked <i>PI hours</i> are the person\u2019s hours in the PI classroom as entered by the office; '
+            + 'others come from the Staff Scheduler, and <i>usual week</i> means the saved default schedule because nothing was saved for that person this week.</p>';
         h += '<h2>Classroom rosters, staffing and ratio, by room</h2>' + sections.join('');
         h += '<h2>DCFS ratios (89 Ill. Adm. Code 407.190)</h2><table><thead><tr><th>Age group</th><th class="c">Staff to child ratio</th><th class="c">Maximum group size</th></tr></thead><tbody>'
             + '<tr><td>Infants (6 weeks to 15 months)</td><td class="c">1 : 4</td><td class="c">12</td></tr>'
@@ -228,12 +333,8 @@ async function getJson(url) {
         out.innerHTML = h;
         out.style.display = '';
         msg.style.display = 'none';
-    } catch (err) {
-        // Say so plainly; an empty page would read as "no children, no staff".
-        msg.style.color = '#b91c1c'; msg.style.fontWeight = '700';
-        msg.textContent = 'Could not read the records (' + (err.message || err) + '). Sign in at /me and reload.';
     }
-})();
+}
 </script>
 </body>
 </html>
