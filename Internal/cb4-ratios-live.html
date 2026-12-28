@@ -50,7 +50,11 @@
     .wn { color: var(--warn); font-weight: 700; }
     .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.74rem; font-weight: 800; }
     .pill.ok { background: var(--good-bg); } .pill.no { background: var(--bad-bg); } .pill.wn { background: var(--warn-bg); }
-    .room { break-inside: avoid; page-break-inside: avoid; }
+    /* A room may run across a page break, so the first room starts right under its heading
+       on page 1 instead of leaving half a page blank. Each TABLE stays whole, and a heading
+       never sits alone at the foot of a page. */
+    table { break-inside: avoid; page-break-inside: avoid; }
+    h2, h3 { break-after: avoid; page-break-after: avoid; }
     .muted { color: var(--muted); font-size: 0.8rem; }
     .noprint { text-align: center; margin: 18px; }
     .noprint button { font: inherit; font-weight: 700; background: var(--accent); color: #fff; border: none;
