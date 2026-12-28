@@ -180,6 +180,8 @@
            this is simply "not done yet". Clickable for a screening (opens the form). */
         .cf-pill-clear { color:var(--text-muted);background:transparent;border:1px dashed var(--sp-border); }
         a.cf-pill-clear:hover { color:var(--sp-accent);border-color:var(--sp-accent); }
+        /* N/A: a report card the child was enrolled too late for. Settled, not a to-do. */
+        .cf-pill-na { color:var(--text-muted);background:var(--sp-surface-2);border:1px solid var(--sp-border);font-weight:700; }
         td { padding:8px 12px;border-bottom:1px solid var(--sp-border);text-align:center;white-space:nowrap; }
         td.left { text-align:left;padding-left:16px; }
         /* Uniform row height: a cell with a screening pill + its date/flag line is two
@@ -1832,6 +1834,8 @@ async function init() {
             return;
         }
         students = await sRes.json();
+        // Start dates decide which report cards a child is too new for (N/A).
+        if (window.ChildForms && ChildForms.setStartDates) ChildForms.setStartDates(students);
         classrooms = (cRes && cRes.ok) ? await cRes.json() : [];
         weightedFiles = (weData && weData.files) ? weData.files : {};
         // Weighted Eligibility is one enrollment document per child rather than a
@@ -2727,6 +2731,14 @@ function teacherPill(student, field, extra) {
             : 'Checked off by the teacher. For PFA the evidence lives in the child\u2019s physical folder.';
         return onFilePill(student, field, '\u2713 done', tip) + (extra || '');
     }
+    if (st === 'na') {
+        // Enrolled less than 30 days before this report card was due: not applicable.
+        const d = ChildForms.reportCardDue ? ChildForms.reportCardDue(field, activeSchoolYear) : null;
+        const tip = 'N/A \u2014 not applicable. ' + (student.Start_Date ? 'Started ' + String(student.Start_Date).slice(0, 10) + ', ' : '')
+            + 'less than ' + (ChildForms.REPORT_MIN_DAYS || 30) + ' days before this report card was due'
+            + (d ? ' (' + d.dueText + ')' : '') + ', so none is required.';
+        return '<span class="cf-pill cf-pill-na" title="' + q(tip) + '">N/A</span>';
+    }
     if (st === 'partial') {
         // Some but not all of the four requirements are in: ASQ/ASE uploaded, scores
         // entered, parent signature, staff signature. Yellow and clickable so it opens
@@ -2822,7 +2834,9 @@ function renderReportDueStrip(roster) {
     }
 
     const chips = dues.map(d => {
-        const outstanding = roster.filter(s => !ChildForms.isDone(
+        // Children too new for this report card (N/A) are not counted at all.
+        const due = roster.filter(s => !(ChildForms.reportNA && ChildForms.reportNA(s.Id, d.field, activeSchoolYear)));
+        const outstanding = due.filter(s => !ChildForms.isDone(
             s.Id, d.field, !!(trackingData[s.Id] || {})[d.field],
             String(s.PFA_PI_na || '').trim().toUpperCase() === 'PI')).length;
         /* Nothing outstanding wins over the date: a term everyone has handed in is
@@ -2831,13 +2845,15 @@ function renderReportDueStrip(roster) {
         const when = d.state === 'overdue' && outstanding
             ? 'overdue since ' + d.dueText
             : 'due ' + d.dueText;
+        const na = roster.length - due.length;
         const count = outstanding
-            ? outstanding + ' of ' + roster.length + ' left'
+            ? outstanding + ' of ' + due.length + ' left'
             : '\u2713 all in';
         const tip = d.label + ' \u2014 ' + when + '. '
             + (outstanding
-                ? outstanding + ' of ' + roster.length + ' children still need the signed report card uploaded.'
-                : 'Every child on this roster has it uploaded.');
+                ? outstanding + ' of ' + due.length + ' children still need the signed report card uploaded.'
+                : 'Every child who needs it has it uploaded.')
+            + (na ? ' ' + na + ' N/A (enrolled less than 30 days before the due date).' : '');
         return '<span class="rc-due ' + state + '" title="' + escapeHtml(tip) + '">'
             + '<b>' + escapeHtml(d.term) + '</b>'
             + '<span class="rc-due-when">' + escapeHtml(when) + '</span>'

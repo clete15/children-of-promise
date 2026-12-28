@@ -892,6 +892,8 @@
     a.cls-chip:hover { border-color:var(--sp-accent);color:var(--sp-accent);background:var(--sp-accent-soft); }
     .cls-chip-done { background:var(--sp-good-bg);border-color:var(--sp-good-br);color:var(--sp-good-fg); }
     a.cls-chip-done:hover { background:var(--sp-good-bg);border-color:var(--sp-good-br);color:var(--sp-good-fg); }
+    /* N/A report card (enrolled less than 30 days before it was due): settled, muted. */
+    .cls-chip-na { background:var(--sp-surface-2);color:var(--sp-muted);border-style:dashed; }
     .cls-dl { font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:8px;margin-left:2px; }
     .cls-paper { font-size:0.6rem;font-weight:800;padding:1px 6px;border-radius:8px;margin-left:2px;background:var(--sp-warn-bg);color:var(--sp-warn-fg);cursor:help; }
     /* A screening that is started but not fully complete: some but not all of the four
@@ -2695,6 +2697,8 @@ function classroomChecklistHtml(rooms) {
 
     const roster = classroomRoster(activeClsRoom);
     const cols = CofpForms.COLUMNS;
+    // Start dates decide which report cards a child is too new for (N/A).
+    if (ChildForms.setStartDates) ChildForms.setStartDates(roster);
 
     if (!roster.length) {
         return pick + rosterEditHtml(activeClsRoom)
@@ -2727,9 +2731,11 @@ function classroomChecklistHtml(rooms) {
             ? ChildForms.reportCardDues(CLS_YEAR) : [];
         // Before/Afterschool children (room Type 'n/a') have no checklist, so they are
         // not counted here either — same exclusion the batch summary above uses.
-        const counted = roster.filter(s => String(s.Type || '').trim().toLowerCase() !== 'n/a');
-        if (!dues.length || !counted.length) return '';
+        const inRoom = roster.filter(s => String(s.Type || '').trim().toLowerCase() !== 'n/a');
+        if (!dues.length || !inRoom.length) return '';
         const chips = dues.map(d => {
+            // Children too new for this report card (N/A) are not counted at all.
+            const counted = inRoom.filter(s => !(ChildForms.reportNA && ChildForms.reportNA(s.Id, d.field, CLS_YEAR)));
             const outstanding = counted.filter(s => !ChildForms.isDone(
                 s.Id, d.field, !!(CLS_TRACKING[s.Id] || {})[d.field],
                 String(s.PFA_PI_na || '').trim().toUpperCase() === 'PI')).length;
@@ -2798,6 +2804,13 @@ function classroomChecklistHtml(rooms) {
             const st = ChildForms.state(s.Id, col.field, !!t[col.field], childIsPI);
             const done = st === 'form' || st === 'tick' || st === 'unknown';
             const label = col.label.replace(/<br>/g, ' ');
+            if (st === 'na') {
+                // Enrolled less than 30 days before this report card was due: nothing to do.
+                return '<span class="cls-chip cls-chip-na" title="' + esc('Not applicable: '
+                    + (s.Start_Date ? 'started ' + String(s.Start_Date).slice(0, 10) + ', ' : '')
+                    + 'less than 30 days before this report card was due, so none is required.') + '">'
+                    + label + ' \u00b7 N/A</span>';
+            }
             let extra = st === 'tick-only'
                 ? '<span class="cls-paper">on paper?</span>'
                 : '';

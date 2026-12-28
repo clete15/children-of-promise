@@ -124,6 +124,41 @@
             state: days < 0 ? 'overdue' : (days <= 21 ? 'due-soon' : 'upcoming')
         };
     }
+    /* ── Report cards a child is too new for (N/A) ─────────────────────────────
+       Program rule (Dec 2026): a child must have been enrolled a full 30 days before a
+       report card's due date to receive that report card. A child who started later is
+       N/A — not applicable — for that term: shown as N/A, never as missing or overdue,
+       and not counted in the "x of n left" strips. An uploaded report card still counts
+       as on file if one exists anyway.
+
+       A child with no start date on record is treated as applicable (the strict reading),
+       so a missing date never quietly excuses a report card. */
+    var REPORT_MIN_DAYS = 30;
+    var startDates = {};     // { studentId: 'YYYY-MM-DD' }
+    function setStartDates(list) {
+        (list || []).forEach(function (s) {
+            if (s && s.Id != null) startDates[String(s.Id)] = String(s.Start_Date || '').slice(0, 10);
+        });
+    }
+    function localDay(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+        return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+    }
+    // True when a child who started on `startDate` should receive this report card.
+    function reportCardApplies(field, schoolYear, startDate) {
+        var d = reportCardDue(field, schoolYear);
+        var start = localDay(startDate);
+        if (!d || !start) return true;
+        var cutoff = localDay(d.due);
+        cutoff.setDate(cutoff.getDate() - REPORT_MIN_DAYS);
+        return start <= cutoff;
+    }
+    // True when this report card is N/A for this child (year defaults to the loaded one).
+    function reportNA(studentId, field, schoolYear) {
+        if (!isReport(field)) return false;
+        return !reportCardApplies(field, schoolYear || loadedYear, startDates[String(studentId)]);
+    }
+
     // All three, in term order, for the due-date strips above the roster and the cards.
     function reportCardDues(schoolYear) {
         return REPORT_CARDS
@@ -339,6 +374,8 @@
     function state(studentId, field, ticked, isPI) {
         if (isPI === undefined) isPI = true;
         if (!isBacked(field)) return ticked ? 'tick' : 'none';
+        // A report card the child is too new for (see reportNA): N/A unless one was uploaded.
+        if (isReport(field) && reportNA(studentId, field) && !hasFile(studentId, field, 'report')) return 'na';
         // A signed/scanned Parent Interview is the authoritative once-per-child
         // evidence. Recognize it even if the electronic-form index failed to load.
         if (field === 'ParentInterview' && hasFile(studentId, field, 'interviewform')) return 'form';
@@ -412,7 +449,7 @@
     // form to have. A tick-only on a backed field (PI children only) is NOT done.
     function isDone(studentId, field, ticked, isPI) {
         var s = state(studentId, field, ticked, isPI);
-        return s === 'form' || s === 'tick' || s === 'unknown';
+        return s === 'form' || s === 'tick' || s === 'unknown' || s === 'na';
     }
 
     /* Which instrument a screening column is about: 'ASQ' (ASQ-3) or 'ASE' (ASQ:SE-2).
@@ -544,6 +581,10 @@
         REPORT_CARDS: REPORT_CARDS,
         reportCardDue: reportCardDue,
         reportCardDues: reportCardDues,
+        REPORT_MIN_DAYS: REPORT_MIN_DAYS,
+        setStartDates: setStartDates,
+        reportCardApplies: reportCardApplies,
+        reportNA: reportNA,
         rollup: rollup,
         indexItems: indexItems,
         get loadState() { return loadState; },
