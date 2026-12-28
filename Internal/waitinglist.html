@@ -252,6 +252,16 @@
             color: inherit;
         }
         .reqstart-input:focus { outline: none; border-color: var(--primary); }
+        /* The days the family ticked on the pre-enrollment form, under the start date.
+           Read-only: ticked days are highlighted, the rest are faint. */
+        .reqdays { display: flex; gap: 3px; margin-top: 6px; flex-wrap: wrap; }
+        .reqday { display: inline-flex; align-items: center; gap: 3px; font-size: 0.7rem;
+            padding: 2px 5px; border-radius: 4px; border: 1px solid var(--sp-border-in);
+            opacity: 0.45; white-space: nowrap; }
+        .reqday input { margin: 0; width: 11px; height: 11px; pointer-events: none; accent-color: var(--primary); }
+        .reqday.on { opacity: 1; font-weight: 700; border-color: var(--primary);
+            background: color-mix(in srgb, var(--primary) 22%, transparent); }
+        .reqdays-none { font-size: 0.7rem; color: var(--text-muted); margin-top: 5px; }
         /* Clickable date headers (Submitted, Requested Start). The idle arrow pair is
            faint so a sortable column looks sortable without competing with the one
            actually in use, which shows a single solid arrow. */
@@ -664,7 +674,7 @@ function renderTable() {
             <td>${programSelect(r)}</td>
             <td><div class="flag-list"><span class="flag-score ${scoreClass}">${score} pts</span>${flags}</div></td>
             <td><span class="submitted-date">${date}</span></td>
-            <td><input type="date" class="reqstart-input" id="reqstart-${r.Id}" value="${(r.ChildStartDate && r.ChildStartDate !== 'NULL') ? r.ChildStartDate.split(' ')[0] : ''}" oninput="queueStartDate(${parseInt(r.Id)}, this)" onchange="queueStartDate(${parseInt(r.Id)}, this)" onblur="saveStartDate(${parseInt(r.Id)}, this)" onkeydown="if(event.key==='Enter'){event.preventDefault();saveStartDate(${parseInt(r.Id)}, this);}" title="Requested start date — editable; the projection sorts the waiting list by this date"></td>
+            <td><input type="date" class="reqstart-input" id="reqstart-${r.Id}" value="${(r.ChildStartDate && r.ChildStartDate !== 'NULL') ? r.ChildStartDate.split(' ')[0] : ''}" oninput="queueStartDate(${parseInt(r.Id)}, this)" onchange="queueStartDate(${parseInt(r.Id)}, this)" onblur="saveStartDate(${parseInt(r.Id)}, this)" onkeydown="if(event.key==='Enter'){event.preventDefault();saveStartDate(${parseInt(r.Id)}, this);}" title="Requested start date — editable; the projection sorts the waiting list by this date">${requestedDaysHtml(r.DaysRequested)}</td>
             <td>
                 <select class="status-select" id="status-${r.Id}" onchange="handleStatusChange(${parseInt(r.Id)}, this)">
                     <option value="Pending" ${status==='Pending'?'selected':''}>Pending</option>
@@ -911,6 +921,34 @@ async function saveNotes(id, tag) {
         const b = document.querySelector('#notes-' + id + ' ~ .notes-actions .btn-save-notes');
         if (b) { b.textContent = 'Saved ✓'; setTimeout(() => b.textContent = 'Save', 2000); }
     } catch (e) { alert('Failed to save notes'); }
+}
+
+/* The weekdays the family ticked on the pre-enrollment form (DaysRequested, stored as
+   "Mon,Tue,Thu"), shown as Mon-Fri check boxes with the chosen days highlighted.
+   Older or hand-typed entries ("M/W/F", "Monday and Wednesday") are read with the same
+   patterns as the server's parseRequestedDays. Unlike the projection, an entry naming no
+   weekday is NOT shown as five days: it says "No days given" (or the family's own words),
+   so the table never claims a choice the family did not make. */
+const REQ_DAYS = [
+    ['Mon', /\bmon(day)?\b|\bm\b|(^|[^a-z])m([^a-z]|$)/],
+    ['Tue', /\btue(s|sday)?\b|\bt\b|(^|[^a-z])t([^a-z]|$)/],
+    ['Wed', /\bwed(nesday)?\b|\bw\b|(^|[^a-z])w([^a-z]|$)/],
+    ['Thu', /\bthu(r|rs|rsday)?\b|\bth\b/],
+    ['Fri', /\bfri(day)?\b|\bf\b|(^|[^a-z])f([^a-z]|$)/]
+];
+function requestedDaysHtml(text) {
+    const raw = (text && text !== 'NULL') ? String(text).trim() : '';
+    const s = raw.toLowerCase();
+    const on = REQ_DAYS.map(([, re]) => !!s && re.test(s));
+    if (!on.some(Boolean)) {
+        return raw
+            ? `<div class="reqdays-none" title="As entered on the application">Days: ${escapeHtml(raw)}</div>`
+            : '<div class="reqdays-none">No days given</div>';
+    }
+    return '<div class="reqdays" title="Days requested on the pre-enrollment form">'
+        + REQ_DAYS.map(([d], i) => `<label class="reqday${on[i] ? ' on' : ''}">`
+            + `<input type="checkbox" tabindex="-1" aria-readonly="true"${on[i] ? ' checked' : ''} onclick="return false">${d}</label>`).join('')
+        + '</div>';
 }
 
 /* Save the edited requested start date (ChildStartDate). An empty value clears it.
