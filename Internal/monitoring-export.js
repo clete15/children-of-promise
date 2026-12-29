@@ -156,6 +156,11 @@ function writeZip(out, entries) {
 
    A failed database read FAILS the export (sql-reads.md): a zip quietly missing every
    child's paperwork would look complete and be uploaded as if it were. */
+/* Card evidence-line codes (the "[code]" in a filed name) that go to one particular PICC
+   folder rather than the item's first one. PI5's waiting list is sub-item I, so it belongs
+   in "PI5.H-I Enrollment and Waiting List", not beside the weighted eligibility forms. */
+const TAG_TO_FOLDER_KEY = { 'waitlist-weighted-scores': 'PI5.H-I' };
+
 function buildMonitoringExport(deps, program, year) {
     const { findDocRoot, newestVisitFolder, indexYearFolder, resolveDocPath, runSQLRows,
             esc, childFileEnsureSQL, childSignatureEnsureSQL, docItemNumber } = deps;
@@ -236,17 +241,41 @@ function buildMonitoringExport(deps, program, year) {
         }
         (entry.files || []).forEach(f => {
             const full = resolveDocPath(f.rel);
-            if (dir) addFile(dir, full, stripOwn(f.name), f.rel);
+            /* A card line whose evidence belongs to a specific sub-folder of an item that
+               has several (PI5 has A-G and H-I). Saved as "PI5 [code] - …", so its key is
+               the bare item and rule 2 would drop it into the first PI5 folder. */
+            const tag = (String(f.name || '').match(/\[([a-z0-9-]+)\]/i) || [])[1];
+            const toKey = program === 'PI' && tag ? TAG_TO_FOLDER_KEY[tag.toLowerCase()] : null;
+            const forced = toKey ? tree.find(t => !t.child && t.key === toKey) : null;
+            if (forced) addFile(forced.dir, full, stripOwn(f.name), f.rel);
+            else if (dir) addFile(dir, full, stripOwn(f.name), f.rel);
             else addFile('_Unsorted/' + safeSeg(key), full, f.name, f.rel, unsorted);
         });
     });
 
-    // ── per-child evidence, for the program's active children ──
+    /* ── per-child evidence: the program's active children, PLUS anyone who transferred out
+       during this school year ──
+       A transfer sets Active='No', but the transfer is exactly when PI7's transition plan
+       and referral are owed, and the PI7 card lists those children. Same year rule as the
+       roster (transferInActiveYear in isbe.html): a transfer dated inside July 1 - June 30
+       of the year, or undated. */
+    const y0 = parseInt(String(year || '').slice(0, 4), 10);
+    const inYear = y0
+        ? `(ISNULL(TransferDate,'')='' OR TransferDate BETWEEN '${y0}-07-01' AND '${y0 + 1}-06-30')`
+        : `ISNULL(TransferDate,'')=''`;
     const kids = runSQLRows(
-        `SELECT Id, ISNULL(Last_Name,'') AS Last_Name, ISNULL(First_Name,'') AS First_Name
+        `SELECT Id, ISNULL(Last_Name,'') AS Last_Name, ISNULL(First_Name,'') AS First_Name,
+                ISNULL(ProofOfIncomeFile,'') AS ProofOfIncomeFile,
+                CASE WHEN Active IN ('Yes','YES') THEN 0 ELSE 1 END AS Transferred
          FROM rptMasterEnrollment
-         WHERE PFA_PI_na=${esc(program)} AND Active IN ('Yes','YES')`);
+         WHERE PFA_PI_na=${esc(program)}
+           AND (Active IN ('Yes','YES') OR (ISNULL(TransferredOut,0)=1 AND ${inYear}))`,
+        `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMasterEnrollment' AND COLUMN_NAME='TransferredOut') ALTER TABLE rptMasterEnrollment ADD TransferredOut BIT NOT NULL DEFAULT 0;
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='rptMasterEnrollment' AND COLUMN_NAME='TransferDate') ALTER TABLE rptMasterEnrollment ADD TransferDate NVARCHAR(20);
+GO
+`);
     if (!kids.ok) return { status: 500, error: 'Could not read the enrolled children: ' + kids.error };
+    const transferredCount = kids.rows.filter(k => String(k.Transferred) === '1').length;
     const kidName = {};
     kids.rows.forEach(k => { kidName[String(k.Id)] = (k.Last_Name + ', ' + k.First_Name).replace(/^, |, $/g, '').trim(); });
     const ids = Object.keys(kidName).map(n => parseInt(n, 10)).filter(Boolean);
@@ -297,11 +326,31 @@ function buildMonitoringExport(deps, program, year) {
             addFile(dir, resolveDocPath(rel), nice, rel);
             childCount++;
         };
+        const hasIncome = {};
         files.rows.forEach(r => {
             const field = r.FormField === 'ChildDoc' ? (CHILD_DOC_FIELD[r.Kind] || '') : r.FormField;
+            if (field === 'ProofOfIncome') hasIncome[String(r.StudentId)] = true;
             place(r.StudentId, field, r.RelPath, r.FileName);
         });
         sigs.rows.forEach(r => place(r.StudentId, r.FormField, r.RelPath, ''));
+
+        /* Proof of income uploaded the older way (the roster's income upload) is not in the
+           library: it sits in uploads/income beside the app, named on the enrollment row.
+           The PI5 card counts it as on file, so the zip carries it too, for any child with
+           no Child Files copy. Only a bare file name is accepted, so the path cannot leave
+           that folder. */
+        if (program === 'PI' && fieldBucket.ProofOfIncome) {
+            const INCOME_DIR = path.join(__dirname, '..', 'uploads', 'income');
+            kids.rows.forEach(k => {
+                const fn = String(k.ProofOfIncomeFile || '').trim();
+                if (!fn || hasIncome[String(k.Id)] || fn !== path.basename(fn)) return;
+                const full = path.join(INCOME_DIR, fn);
+                if (!fs.existsSync(full)) return;   // a Child Files name, already handled above
+                const who = kidName[String(k.Id)] || ('Student ' + k.Id);
+                addFile(fieldBucket.ProofOfIncome, full, who + ' - Proof of Income' + path.extname(fn), 'uploads/income/' + fn);
+                childCount++;
+            });
+        }
     }
 
     // ── README manifest, first in the zip ──
@@ -314,11 +363,12 @@ function buildMonitoringExport(deps, program, year) {
             ? 'Folder names are copied VERBATIM from our 2024 upload (pi-monitoring-folders.js), spelling quirks included, so the files land where the monitor expects. Confirm the structure at the Jan 4 2027 prep meeting; folders marked PROPOSED there are ours, not the monitor\'s.'
             : 'There is no transcribed SharePoint layout for PFA, so files are grouped by checklist item.',
         '',
-        'Program files placed: ' + placed.length + (childCount ? ' (including ' + childCount + ' per-child files for ' + ids.length + ' active children)' : ''),
+        'Program files placed: ' + placed.length + (childCount ? ' (including ' + childCount + ' per-child files for ' + ids.length + ' children'
+            + (transferredCount ? ', ' + transferredCount + ' of whom transferred out this year' : '') + ')' : ''),
         'Unsorted (no matching folder - check these by hand): ' + unsorted.length,
         'Listed in the system but missing on disk: ' + missing.length,
         '',
-        'Per-child evidence covers ACTIVE children only. A child who left during the year will not be in here.',
+        'Per-child evidence covers the active children plus any child marked "transferred" during this school year (for their PI7 transition plan and referral). A child who simply withdrew without being marked transferred is not in here.',
         ''
     ];
     if (unsorted.length) lines.push('--- UNSORTED ---', ...unsorted, '');

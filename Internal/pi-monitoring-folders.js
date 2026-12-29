@@ -5,10 +5,9 @@
    WHAT THIS IS
    A single editable map of the folder structure the monitor (Vander Weele Group /
    IDEC) uses on their SharePoint upload site, cross-referenced to how OUR software
-   actually stores the matching evidence. It is DATA, not behaviour: nothing imports
-   or executes this yet. It exists so the structure lives in version control instead
-   of in a screenshot, and so a future "build the SharePoint upload folder" export
-   has one authoritative source to read.
+   actually stores the matching evidence. It is DATA, not behaviour. The "Download PI
+   monitoring folder (.zip)" export (monitoring-export.js, buildMonitoringExport) reads
+   it to lay out the zip, so a folder renamed here is renamed in the next download.
 
    WHY IT MATTERS
    Our app does NOT store PI evidence in the monitor's item-per-folder layout. It uses:
