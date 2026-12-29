@@ -4681,7 +4681,16 @@ const PICC_ITEMS = [
     {
         num: 'PI3', title: 'No fees collected from enrolled families',
         requires: 'The program collects no fees from parents or guardians of enrolled PI children.',
-        evidence: 'Fee policy, parent handbook, and billing records showing PI children are not charged.'
+        /* ONE line (Dec 2026): the no-fee policy, which is Parent Handbook section 3.3. Open
+           and Save/Update PDF file it in one step. The brochure is not used any more. */
+        evidenceTypes: [
+            { label: 'No-fee policy for PI families (Parent Handbook \u00a73.3)',
+              code: 'no-fee-policy',
+              open: { href: '/staff/handouts/PI3-No-Fee-Policy.html',
+                      pdf: { name: 'PI3 - No-Fee Policy for PI Families' },
+                      tip: 'Open the no-fee policy (Parent Handbook section 3.3).' } }
+        ],
+        evidence: 'No-fee policy for PI families (Parent Handbook section 3.3).'
     },
     {
         num: 'PI4', title: 'Policies and procedures developed',
