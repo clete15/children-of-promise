@@ -4778,6 +4778,11 @@ const PICC_ITEMS = [
             'B. Evidence the referral system is utilised when necessary'
         ],
         childFields: ['TransitionPlan', 'Referral'],
+        /* Dec 2026: the card lists only the PI children who TRANSFERRED OUT this school year
+           (the roster's "mark transferred"), with their transition plan and referral; the
+           count is out of those children, not the whole roster. */
+        childRoster: 'transferred',
+        childChart: 'transfers',
         guidance: 'Not applicable for families that did not require a referral, but the file should show that determination was made. For a family that exited suddenly, case notes with documented contact attempts substitute for the transition plan.',
         forms: [{ label: 'Transition Plan / Letter', href: 'pfa-item13-transition-letter.html?program=PI&item=7' }]
     },
@@ -4816,6 +4821,7 @@ const PICC_ITEMS = [
             'I. Children identified with concerns referred for further evaluation'
         ],
         childFields: ['PermissionSlip', 'BegASQ', 'BegASE', 'ScreeningResultsShared'],
+        childChart: 'screening',   // per-child chart like PI5 (Dec 2026)
         guidance: 'More than one tool may be needed for a comprehensive screening; ASQ-3 plus ASQ:SE-2 together satisfy it. Permission forms are valid July 1 to June 30 and must exist for every child screened. The results-shared documentation needs seven components: child name, tool used, evidence shared, shared with whom, date screened, date shared, and screener name.'
     }
 ];
@@ -5485,9 +5491,12 @@ async function saveLicense() {
 function piccChildStats(item, program) {
     if (!item.childFields) return null;
     var prog = program || 'PI';
-    var roster = students.filter(function (s) {
-        return s.PFA_PI_na === prog && (s.Active === 'Yes' || s.Active === 'YES');
-    });
+    // PI7 is judged on the children who transferred out this school year, not everyone.
+    var roster = item.childRoster === 'transferred'
+        ? piTransferredKids(prog)
+        : students.filter(function (s) {
+            return s.PFA_PI_na === prog && (s.Active === 'Yes' || s.Active === 'YES');
+        });
     return ChildForms.rollup(item.childFields, roster, trackingData);
 }
 
@@ -5607,6 +5616,106 @@ function piChildChartHtml() {
         + '<th title="Completed with the family at enrollment, after the score">Parent Interview</th>'
         + '</tr></thead><tbody>' + rows + '</tbody></table>'
         + '<div class="pi5-chart-note">Green edge = all three on file. Proof of income is managed in Child Files \u2192 Administrative.</div>';
+}
+
+/* ── PI7 and PI10 charts, same look as PI5 ───────────────────────────────────────────
+   A row is "done" by the same rule the card's count uses (ChildForms.rollup): nothing
+   'none', 'tick-only' or 'partial'. */
+function piRowDone(s, fields) {
+    var t = trackingData[s.Id] || {};
+    return fields.every(function (f) {
+        var st = ChildForms.state(s.Id, f, !!t[f], true);
+        return st !== 'none' && st !== 'tick-only' && st !== 'partial';
+    });
+}
+function piSortByName(a, b) {
+    return (String(a.Last_Name) + ' ' + a.First_Name).localeCompare(String(b.Last_Name) + ' ' + b.First_Name);
+}
+function piNameCell(s, sub) {
+    return '<td><strong>' + escapeHtml(s.Last_Name + ', ' + s.First_Name) + '</strong> <span class="pi5-room">'
+        + escapeHtml(sub != null ? sub : (getRoom(s.RoomNumber) || '')) + '</span></td>';
+}
+
+// PI children marked "transferred" on the roster whose transfer falls in the year in view.
+function piTransferredKids(prog) {
+    return students.filter(function (s) {
+        return s.PFA_PI_na === (prog || 'PI') && isTransferred(s) && transferInActiveYear(s);
+    });
+}
+
+/* PI7: who transferred out this school year, with the two documents a transfer needs.
+   Both open the same Child Files forms as the roster's Transition Plan / Referral columns. */
+function piDocFormCell(s, field, key, label) {
+    var st = ChildForms.state(s.Id, field, !!(trackingData[s.Id] || {})[field], true);
+    if (st === 'form') {
+        var file = childFormFileRel(s, field);
+        if (file) return onFilePill(s, field, '\u2713 Open', label + ' is on file.');
+        return '<a class="cf-pill" href="#" title="' + label + ' is on file. Click to open it." onclick="event.preventDefault();openDocForm(\'' + key + '\',' + s.Id + ')">\u2713 Open</a>';
+    }
+    return '<a class="cf-pill cf-pill-clear" href="#" title="No ' + label.toLowerCase() + ' on file yet. Click to fill it out." onclick="event.preventDefault();openDocForm(\'' + key + '\',' + s.Id + ')">Start</a>';
+}
+function piTransfersChartHtml() {
+    var kids = piTransferredKids('PI').sort(function (a, b) {
+        return String(b.TransferDate || '').localeCompare(String(a.TransferDate || '')) || piSortByName(a, b);
+    });
+    if (!kids.length) {
+        return '<div class="pi5-chart-note" style="font-size:0.76rem;color:#166534;background:#f0fdf4;border-radius:6px;padding:7px 10px;margin-top:9px;">'
+            + 'No PI children have transferred out in ' + escapeHtml(activeSchoolYear) + '. '
+            + 'When one does, use <b>mark transferred</b> beside their name on the PI roster and they are listed here with their transition plan and referral.</div>';
+    }
+    var rows = kids.map(function (s) {
+        var when = String(s.TransferDate || '').slice(0, 10);
+        return '<tr class="' + (piRowDone(s, ['TransitionPlan', 'Referral']) ? 'pi5-done' : 'pi5-open') + '">'
+            + piNameCell(s)
+            + '<td>' + (when ? escapeHtml(when) : '<span style="color:#94a3b8;">no date</span>') + '</td>'
+            + '<td>' + piDocFormCell(s, 'TransitionPlan', 'transitionPlan', 'Transition plan') + '</td>'
+            + '<td>' + piDocFormCell(s, 'Referral', 'referral', 'Referral') + '</td>'
+            + '</tr>';
+    }).join('');
+    return '<table class="pi5-chart"><thead><tr>'
+        + '<th>Transferred out (' + kids.length + ')</th><th>Last day</th><th>Transition Plan</th><th>Referral</th>'
+        + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        + '<div class="pi5-chart-note">Children marked <b>transferred</b> on the PI roster during ' + escapeHtml(activeSchoolYear)
+        + '. A referral is only needed when the family needed one; where it did not, say so on the transition plan.</div>';
+}
+
+/* PI10: every active PI child's screening paperwork for the year in view. The three
+   screening columns use the roster's own pills (teacherPill), so the colour, tooltip and
+   click are identical to the roster; Results Shared opens its form. */
+function piScreeningChartHtml() {
+    var kids = students.filter(function (s) {
+        return s.PFA_PI_na === 'PI' && /^yes$/i.test(String(s.Active || ''));
+    }).sort(piSortByName);
+    if (!kids.length) return '<div class="pi5-chart-note">No active PI children.</div>';
+    var fields = ['PermissionSlip', 'BegASQ', 'BegASE', 'ScreeningResultsShared'];
+    var rows = kids.map(function (s) {
+        var t = trackingData[s.Id] || {};
+        // Permission slip: the roster pill when on file, otherwise open the slip here.
+        var psSt = ChildForms.state(s.Id, 'PermissionSlip', !!t.PermissionSlip, true);
+        var ps = (psSt === 'form' || psSt === 'tick' || psSt === 'unknown')
+            ? teacherPill(s, 'PermissionSlip', '')
+            : '<a class="cf-pill cf-pill-clear" href="#" title="No signed screening permission for ' + escapeHtml(activeSchoolYear) + ' yet. Click to open the permission slip." onclick="event.preventDefault();openPermissionSlip(' + s.Id + ')">not started</a>';
+        var asq = teacherPill(s, 'BegASQ', screeningMeta(s, 'ASQ-3', 'Beginning', false));
+        var ase = teacherPill(s, 'BegASE', screeningMeta(s, 'ASQ:SE-2', 'Beginning', false));
+        var rs = piDocFormCell(s, 'ScreeningResultsShared', 'screeningResultsShared', 'Results-shared record');
+        return '<tr class="' + (piRowDone(s, fields) ? 'pi5-done' : 'pi5-open') + '">'
+            + piNameCell(s)
+            + '<td>' + ps + '</td><td>' + asq + '</td><td>' + ase + '</td><td>' + rs + '</td>'
+            + '</tr>';
+    }).join('');
+    var fault = ChildForms.filesState === 'failed'
+        ? '<div class="picc-ev-fault">Couldn\u2019t read the uploaded-file index, so uploaded questionnaires show as missing whether or not they are. Reload before asking anyone to redo one.</div>'
+        : '';
+    return fault + '<table class="pi5-chart"><thead><tr>'
+        + '<th>PI child (' + kids.length + ')</th>'
+        + '<th title="PI10.G \u2014 written permission, valid July 1 to June 30">Permission Slip</th>'
+        + '<th title="PI10.A\u2013F \u2014 ASQ-3, beginning of year">Beg ASQ</th>'
+        + '<th title="PI10.A\u2013F \u2014 ASQ:SE-2, beginning of year">Beg ASE</th>'
+        + '<th title="PI10.H \u2014 the seven-component results-shared record">Results Shared</th>'
+        + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        + '<div class="pi5-chart-note">School year ' + escapeHtml(activeSchoolYear)
+        + '. A PI screening is green only with all four parts: questionnaire uploaded, scores entered, and the summary signed by parent and staff. '
+        + 'A concern on a screening needs a referral (PI10.I), recorded on the Referral form.</div>';
 }
 
 // Straight to the roster column holding this item's per-child evidence.
@@ -7282,7 +7391,11 @@ function renderPiccSection(data) {
     var ready = 0, blocked = 0;
     PICC_ITEMS.forEach(function (item) {
         var st = piccChildStats(item);
-        if (st) { if (st.total && st.complete === st.total) ready++; else blocked++; return; }
+        if (st) {
+            // No transfers means nothing is owed for PI7.
+            if ((st.total && st.complete === st.total) || (!st.total && item.childRoster === 'transferred')) ready++; else blocked++;
+            return;
+        }
         if (data['PI_' + item.num]) ready++; else blocked++;
     });
 
@@ -7312,7 +7425,8 @@ function renderPiccItem(item, data) {
     // Status: derived for per-child items, license-driven for CB2, manual otherwise.
     var status;
     if (stats) {
-        if (!stats.total) status = statusPill('none', 'no active PI children');
+        if (!stats.total) status = item.childRoster === 'transferred'
+            ? statusPill('ok', 'no transfers this year') : statusPill('none', 'no active PI children');
         else if (stats.complete === stats.total) status = statusPill('ok', stats.total + ' of ' + stats.total + ' files complete');
         else status = statusPill('open', stats.complete + ' of ' + stats.total + ' files complete');
         /* Ticked with nothing saved gets its own pill. Folding these into the
@@ -7374,7 +7488,9 @@ function renderPiccItem(item, data) {
     // (The old "Screening follow-up" jump was removed with that view.)
 
     // PI5 shows every child in a chart instead of a list of names.
-    var missingNote = item.childChart ? piChildChartHtml() : childStatsNote(stats);
+    var missingNote = item.childChart === 'transfers' ? piTransfersChartHtml()
+        : item.childChart === 'screening' ? piScreeningChartHtml()
+        : item.childChart ? piChildChartHtml() : childStatsNote(stats);
 
     return '<div class="picc-item">'
         + '<div class="picc-item-top">'
