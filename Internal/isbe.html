@@ -6074,6 +6074,10 @@ async function buildPdfFromPage(href, pdf) {
         });
         await new Promise(function (r) { setTimeout(r, 300); });   // fonts and layout settle
         var el = doc.querySelector('.sheet') || doc.body;
+        /* The sheet's on-screen margin and shadow are captured too, and on a page that only
+           just fits they spill a blank second page (PI1 calendar, Dec 2026). The PDF has its
+           own margins, so drop the screen ones in the frame (it is discarded afterwards). */
+        if (el !== doc.body) { el.style.margin = '0'; el.style.boxShadow = 'none'; el.style.borderRadius = '0'; }
         var skip = function (n) {
             return !!(n && n.classList && (n.classList.contains('noprint') || n.classList.contains('no-print')));
         };
