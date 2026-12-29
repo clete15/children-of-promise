@@ -461,6 +461,11 @@
            rows, centred white text, dark pills) reached into this white card and made every
            other row navy and every name unreadable. Everything here is pinned. One font,
            one size for text (0.72rem) and one for pills (0.62rem). */
+        /* Charts scroll sideways inside their card, and vertically once they get long, so a
+           growing roster or an added column never pushes past the card edge. */
+        .pi5-scroll { max-width:100%;overflow:auto;max-height:560px;margin-top:6px; }
+        .pi5-scroll .pi5-chart { margin-top:0;min-width:640px; }
+        .pi5-scroll .pi5-chart thead tr:first-child th { position:sticky;top:0;z-index:2; }
         .pi5-chart { width:100%;border-collapse:collapse;margin-top:10px;font-family:inherit;font-size:0.72rem;table-layout:auto; }
         .pi5-chart * { font-family:inherit; }
         .pi5-chart th { text-align:left;font-size:0.64rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;
@@ -906,7 +911,7 @@
 
             <!-- Program Compliance Panel -->
             <div id="compliancePanel" style="display:none;overflow-y:auto;flex:1;padding:24px;">
-                <div style="max-width:600px;margin:0 auto;">
+                <div style="max-width:900px;margin:0 auto;">
                     <div id="piMonitoringBanner" style="display:none;"></div>
                     <p style="font-size:0.78rem;color:#6b7280;margin-bottom:20px;">These are program-level compliance items tracked once per school year for the entire site.</p>
                     <div id="complianceList" style="display:flex;flex-direction:column;gap:12px;"></div>
@@ -7676,6 +7681,8 @@ function renderPiccItem(item, data) {
         : item.childChart === 'screening' ? piScreeningChartHtml()
         : item.childChart === 'family' ? piFamilyChartHtml()
         : item.childChart ? piChildChartHtml() : childStatsNote(stats);
+    // A chart can be wider than the card (more columns, more children): scroll it, never spill out.
+    if (item.childChart) missingNote = '<div class="pi5-scroll">' + missingNote + '</div>';
 
     return '<div class="picc-item">'
         + '<div class="picc-item-top">'
