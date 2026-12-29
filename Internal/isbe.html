@@ -4791,7 +4791,7 @@ const PICC_ITEMS = [
             { label: 'Waiting list with weighted eligibility scores',
               code: 'waitlist-weighted-scores',
               open: { href: '/staff/pi5-waitlist-scores.html',
-                      pdf: { name: 'PI5.I - Waiting List with Weighted Eligibility Scores' },
+                      pdf: { name: 'PI5.I - Waiting List with Weighted Eligibility Scores', fitOnePage: true },
                       tip: 'Open the waiting list as the monitor sees it: each family ranked by the score from their Weighted Eligibility Form, with the risk factors behind it.' } }
         ],
         waitlistLink: true,
@@ -6497,6 +6497,20 @@ async function buildPdfFromPage(href, pdf) {
             pagebreak: { mode: ['avoid-all', 'css', 'legacy'], before: pdf.before || [], avoid: ['table', 'tr', 'h2', 'h3', '.room'] }
         }));
         opts.html2canvas.ignoreElements = skip;
+        /* fitOnePage: shrink the page to a single sheet. The sheet is laid out wider (so its
+           text comes out smaller in the PDF) until its height is no more than the printable
+           page's. 1.30 is the letter page's 10.2in x 7.7in ratio less a little safety margin.
+           Without this, a long table is pushed whole onto page 2 and page 1 is left blank. */
+        if (pdf.fitOnePage && el !== doc.body) {
+            var w0 = el.offsetWidth || 860;
+            el.style.maxWidth = 'none';
+            var k = 1;
+            for (; k <= 2.5; k += 0.1) {
+                el.style.width = Math.round(w0 * k) + 'px';
+                if (el.scrollHeight / (w0 * k) <= 1.30) break;
+            }
+            opts.html2canvas.windowWidth = Math.max(900, Math.round(w0 * k) + 40);
+        }
         var blob = await win.html2pdf().set(opts).from(el).outputPdf('blob');
         // Re-wrap in this window so the upload code gets a Blob of its own realm.
         return new Blob([await blob.arrayBuffer()], { type: 'application/pdf' });
@@ -7675,6 +7689,15 @@ function renderPiccItem(item, data) {
         jumps += '<a class="picc-btn picc-btn-jump" href="waitinglist.html">Waiting list</a>';
     }
     // (The old "Screening follow-up" jump was removed with that view.)
+    /* A card with a per-child chart already IS the per-child view. Its jump buttons (Child
+       file checklist, Weighted Eligibility, Proof of Income, Parent Interview, Waiting list)
+       and its "Not applicable" note only repeated it, so they are dropped here (Dec 2026).
+       Cards without a chart, and any card's own form buttons, are unchanged. */
+    if (item.childChart) {
+        jumps = '';
+        if (item.childDocGrid) evidence = evidence.replace(/<a class="picc-btn picc-btn-primary" href="#" onclick="event\.preventDefault\(\);setProgram\([^"]*"[^>]*>Child file checklist<\/a>/, '');
+    }
+    var naNote = (item.na && !item.childChart) ? '<div class="picc-na"><strong>Not applicable:</strong> ' + item.na + '</div>' : '';
 
     // PI5 shows every child in a chart instead of a list of names.
     var missingNote = item.childChart === 'transfers' ? piTransfersChartHtml()
@@ -7700,10 +7723,10 @@ function renderPiccItem(item, data) {
             + '</ul></details>' : '')
         + (item.guidance ? '<div class="picc-guidance">' + item.guidance + '</div>' : '')
         + evidenceListHtml(item, activeComplianceProgram === 'pfaCompliance' ? 'PFA' : 'PI')
-        + (item.na ? '<div class="picc-na"><strong>Not applicable:</strong> ' + item.na + '</div>' : '')
+        + naNote
         + (item.licensePanel ? licensePanelHtml() : '')
         + piccDocsHtml(item.num, item)
-        + '<div class="picc-actions">' + evidence + jumps + '</div>'
+        + ((evidence + jumps) ? '<div class="picc-actions">' + evidence + jumps + '</div>' : '')
         /* The manual controls (Evidence-assembled checkbox, external link, date, and the
            monitor notes) were all removed on request — a card is now just its heading,
            requirements, and evidence. The save* handlers and their stored values remain
