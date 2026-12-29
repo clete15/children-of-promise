@@ -4655,8 +4655,15 @@ const PICC_ITEMS = [
         scored: false,
         requires: 'Program type is identified as DCFS Licensed Center-Based, and the program operates 165 or more working days of service to children.',
         subs: ['A. PI program type', 'B. Program services for children and families, 165+ working days'],
-        guidance: 'Informational only. The FY27 CQIP marks PI1 "Not Scored for IDEC Monitoring".',
-        evidence: 'Program calendar, schedule in the program or staff handbook, or program brochures.'
+        /* One line (Dec 2026): the PI program calendar names the program type (A) and counts the
+           working days (B). We do not use brochures, and the old prose split into three bogus lines. */
+        evidenceTypes: [
+            { label: 'PI program calendar 2026–27',
+              open: { href: '/staff/handouts/PI1-PI-Calendar-2026-27.html',
+                      pdf: { name: 'PI1 - PI Program Calendar 2026-27' },
+                      tip: 'Open the 2026–27 PI calendar: DCFS Licensed Center-Based, 9:30–12:00 Mon–Fri, Sept 8 2026 – June 9 2027, 187 working days.' } }
+        ],
+        guidance: 'Informational only. The FY27 CQIP marks PI1 "Not Scored for IDEC Monitoring". The calendar shows center-based PI 9:30 a.m.–12:00 p.m., Monday–Friday, Sept 8 2026 – June 9 2027: 187 working days against the 165 required.'
     },
     {
         num: 'PI2', title: 'Mission statement developed cooperatively',
