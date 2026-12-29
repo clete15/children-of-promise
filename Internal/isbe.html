@@ -456,6 +456,17 @@
         .picc-none { background:#f1f5f9;color:#64748b; }
         .picc-info { background:#eff6ff;color:#1d4ed8; }
         .picc-missing { font-size:0.72rem;color:#b91c1c;background:#fef2f2;border-radius:6px;padding:7px 10px;margin-top:9px;line-height:1.5; }
+        /* PI5 per-child chart: one row per active PI child, the three file-level documents. */
+        .pi5-chart { width:100%;border-collapse:collapse;margin-top:10px;font-size:0.74rem; }
+        .pi5-chart th { text-align:left;font-weight:700;color:#475569;background:#f8fafc;border-bottom:1px solid #e2e8f0;padding:6px 8px;white-space:nowrap; }
+        .pi5-chart td { border-bottom:1px solid #f1f5f9;padding:5px 8px;vertical-align:middle; }
+        .pi5-chart th.c, .pi5-chart td.c { text-align:center; }
+        .pi5-chart tr.pi5-done td:first-child { box-shadow:inset 3px 0 0 #16a34a; }
+        .pi5-chart tr.pi5-open td:first-child { box-shadow:inset 3px 0 0 #f59e0b; }
+        .pi5-chart .pi5-room { color:#64748b; }
+        .pi5-chart .pi5-pts { font-weight:800;color:#1e3a8a;margin-left:6px; }
+        .pi5-chart input[type=checkbox] { width:15px;height:15px;accent-color:#16a34a;pointer-events:none; }
+        .pi5-chart-note { font-size:0.7rem;color:#64748b;margin-top:6px; }
         /* Ticked with nothing saved: a question, not a failure, so amber not red. */
         .picc-unbacked { font-size:0.72rem;color:#92400e;background:#fffbeb;border:1px solid #fde68a;
                          border-radius:6px;padding:7px 10px;margin-top:7px;line-height:1.5; }
@@ -4735,7 +4746,17 @@ const PICC_ITEMS = [
         ],
         childFields: ['WeightedEligibility', 'ProofOfIncome', 'ParentInterview'],
         na: 'N. Families living outside Chicago/CPS applies to home visiting programs only.',
-        guidance: 'The weighted score comes from the family\u2019s pre-enrollment answers and establishes waiting-list priority. Proof of income is collected separately during enrollment and retained in the child\u2019s physical file. Sections L and M of the Parent Interview may not be left blank.',
+        guidance: 'Order of events: the family fills out pre-enrollment, which produces the Weighted Eligibility Form and the score that ranks them on the waiting list. The Parent Interview Form and proof of income are collected later, during enrollment, after the score was given. Sections L and M of the Parent Interview may not be left blank.',
+        /* Dec 2026: the card is a chart, one row per active PI child (piChildChartHtml), with
+           the waiting list as one evidence line (Open + Save PDF) for sub-item I. */
+        childChart: true,
+        evidenceTypes: [
+            { label: 'Waiting list with weighted eligibility scores',
+              code: 'waitlist-weighted-scores',
+              open: { href: '/staff/pi5-waitlist-scores.html',
+                      pdf: { name: 'PI5.I - Waiting List with Weighted Eligibility Scores' },
+                      tip: 'Open the waiting list as the monitor sees it: each family ranked by the score from their Weighted Eligibility Form, with the risk factors behind it.' } }
+        ],
         waitlistLink: true,
         childDocGrid: 'PI'
     },
@@ -5504,6 +5525,88 @@ function childStatsNote(stats) {
             + '\u2014 the paper is the evidence. Otherwise the box is ahead of the work.</span></div>';
     }
     return out;
+}
+
+/* ── PI5 chart: every active PI child and the three documents in their file ──────────
+   Weighted Eligibility (made at pre-enrollment; its printed total is the waiting-list
+   score), Proof of Income and the Parent Interview (both collected at enrollment, after
+   the score). Each cell uses the SAME test and opens the SAME document as the roster
+   column, so the chart cannot disagree with it.
+
+   The scores come from /api/weighted-eligibility-scores, loaded once when the chart is
+   first drawn. Until it answers the cell says "score…", and if it fails it says the
+   score could not be read: never a blank that looks like "no score". */
+var pi5Scores = null;          // studentId -> { scored, points, source }
+var pi5ScoresState = 'idle';   // idle | loading | ready | failed
+function loadPi5Scores() {
+    if (pi5ScoresState !== 'idle') return;
+    pi5ScoresState = 'loading';
+    apiFetch('/api/weighted-eligibility-scores')
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (x) {
+            if (!x.ok || !x.d || !Array.isArray(x.d.children)) throw new Error((x.d && x.d.error) || 'no reply');
+            pi5Scores = {};
+            x.d.children.forEach(function (c) { pi5Scores[String(c.id)] = c; });
+            pi5ScoresState = 'ready';
+        })
+        .catch(function (e) { console.error('[PI5] scores not read:', e); pi5ScoresState = 'failed'; })
+        .then(function () { if (activeComplianceProgram === 'piCompliance') loadCompliance(); });
+}
+async function pi5CreateWeighted(id, btn) {
+    await createWeightedEligibility(id, btn);
+    pi5ScoresState = 'idle';   // the new form carries the score of record
+    if (activeComplianceProgram === 'piCompliance') loadCompliance();
+}
+function piChildChartHtml() {
+    var kids = students.filter(function (s) {
+        return s.PFA_PI_na === 'PI' && /^yes$/i.test(String(s.Active || ''));
+    }).sort(function (a, b) {
+        return (String(a.Last_Name) + ' ' + a.First_Name).localeCompare(String(b.Last_Name) + ' ' + b.First_Name);
+    });
+    if (!kids.length) return '<div class="pi5-chart-note">No active PI children.</div>';
+    loadPi5Scores();
+    var q = function (s) { return escapeHtml(String(s)).replace(/'/g, "\\'"); };
+    var rows = kids.map(function (s) {
+        var id = s.Id;
+        // Weighted Eligibility: the filed form (weightedEligibilityCell's two sources) + its score.
+        var rel = weightedFiles[id] || weightedFiles[String(id)];
+        if (!rel) { var f = ChildForms.fileFor(id, 'WeightedEligibility', 'generated'); if (f && f.relPath) rel = f.relPath; }
+        var sc = pi5Scores && pi5Scores[String(id)];
+        var pts = pi5ScoresState === 'ready'
+            ? (sc && sc.scored ? '<span class="pi5-pts" title="' + (sc.source === 'form' ? 'Total printed on the filed form' : 'From the pre-enrollment answers (the form could not be read)') + '">' + sc.points + ' pts</span>' : '<span class="pi5-pts" style="color:#94a3b8;" title="No pre-enrollment answers or readable form to score from">no score</span>')
+            : pi5ScoresState === 'failed' ? '<span class="pi5-pts" style="color:#b45309;" title="The scores could not be read just now. This is a read problem, not a missing form.">score not read</span>'
+            : '<span class="pi5-pts" style="color:#94a3b8;">score\u2026</span>';
+        var we = rel
+            ? '<a class="cf-pill" href="#" title="Open the Weighted Eligibility Form" onclick="event.preventDefault();openDoc(\'' + q(rel) + '\',\'Weighted Eligibility\',true)">\u2713 Open</a>' + pts
+            : '<a class="cf-pill cf-pill-clear" href="#" title="No Weighted Eligibility Form on file. Click to build it from the family\u2019s pre-enrollment answers." onclick="event.preventDefault();pi5CreateWeighted(' + id + ',this)">Create form</a>';
+        // Proof of Income: the roster's flag, or the ISBE tick (the PI5 count uses the tick).
+        var poi = String(s.ProofOfIncomeUploaded) === '1' || s.ProofOfIncomeUploaded === 1 || s.ProofOfIncomeUploaded === true
+            || !!(trackingData[id] || {}).ProofOfIncome;
+        // Parent Interview: a signed scan or a signed electronic form is on file; a saved unsigned one is a draft.
+        var ticked = !!(trackingData[id] || {}).ParentInterview;
+        var st = ChildForms.state(id, 'ParentInterview', ticked, true);
+        var piLabel = st === 'form' ? '\u2713 Open' : st === 'partial' ? '\u25B2 Unsigned' : st === 'unknown' ? 'Open' : 'Start';
+        var piCls = st === 'form' ? 'cf-pill' : st === 'partial' ? 'cf-pill cf-pill-partial' : 'cf-pill cf-pill-clear';
+        var piTip = st === 'form' ? 'Open the Parent Interview Form on file'
+            : st === 'partial' ? 'A Parent Interview is saved but not signed yet. Open it to finish and sign.'
+            : st === 'unknown' ? 'The interview index could not be read; open to check.'
+            : 'No Parent Interview yet (it is done at enrollment). Open the form to complete it.';
+        var pin = '<a class="' + piCls + '" href="#" title="' + piTip + '" onclick="event.preventDefault();openInterview(' + id + ')">' + piLabel + '</a>';
+        var done = !!rel && poi && st === 'form';
+        return '<tr class="' + (done ? 'pi5-done' : 'pi5-open') + '">'
+            + '<td><strong>' + escapeHtml(s.Last_Name + ', ' + s.First_Name) + '</strong> <span class="pi5-room">' + escapeHtml(getRoom(s.RoomNumber) || '') + '</span></td>'
+            + '<td>' + we + '</td>'
+            + '<td class="c" title="' + (poi ? 'Proof of income is on file' : 'No proof of income on file yet (Child Files \u2192 Administrative)') + '"><input type="checkbox" disabled' + (poi ? ' checked' : '') + ' aria-label="Proof of income on file"></td>'
+            + '<td>' + pin + '</td>'
+            + '</tr>';
+    }).join('');
+    return '<table class="pi5-chart"><thead><tr>'
+        + '<th>PI child (' + kids.length + ')</th>'
+        + '<th title="Filled out at pre-enrollment; its score ranks the waiting list">Weighted Eligibility &middot; score</th>'
+        + '<th class="c" title="Collected at enrollment">Proof of Income</th>'
+        + '<th title="Completed with the family at enrollment, after the score">Parent Interview</th>'
+        + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        + '<div class="pi5-chart-note">Green edge = all three on file. Proof of income is managed in Child Files \u2192 Administrative.</div>';
 }
 
 // Straight to the roster column holding this item's per-child evidence.
@@ -7270,7 +7373,8 @@ function renderPiccItem(item, data) {
     }
     // (The old "Screening follow-up" jump was removed with that view.)
 
-    var missingNote = childStatsNote(stats);
+    // PI5 shows every child in a chart instead of a list of names.
+    var missingNote = item.childChart ? piChildChartHtml() : childStatsNote(stats);
 
     return '<div class="picc-item">'
         + '<div class="picc-item-top">'

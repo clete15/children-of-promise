@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PI5.I – Waiting List with Weighted Eligibility Scores</title>
+<!--
+    PICC PI5 sub-item I ("highest-scoring families prioritised on the enrollment or waiting
+    list"), as ONE live document built from the Waiting List every time it is opened.
+
+      Rows      /api/waitinglist, the same rows the Waiting List tab shows: everyone not yet
+                Enrolled or Declined, in the PI age groups (Infant and Toddler from the 0-2
+                program, split at 12 months as the tabs do, and 2-Year Olds).
+      Score     PreEnrollment.Score, the weighted eligibility total from the family's
+                pre-enrollment answers (the same number printed on the Weighted Eligibility
+                Form). Each group is ranked by it, highest first.
+      Factors   the chips of the tab's "Score & Risk Factors" column (buildFlags there).
+
+    Contact details and notes are left off on purpose: the monitor needs the ranking, not
+    phone numbers. Opened from the PI5 card (Open, or Save PDF to file it on the line).
+-->
+<style>
+    :root { --ink:#1f2430; --muted:#5b6170; --line:#c9cedb; --accent:#1f3d7a; --accent-soft:#eef2fa; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; color: var(--ink); line-height: 1.4; background: #f1f3f7;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .sheet { max-width: 860px; margin: 24px auto; background: #fff; padding: 30px 40px 34px;
+        box-shadow: 0 4px 24px rgba(0,0,0,0.10); border-radius: 10px; }
+    header { border-bottom: 3px solid var(--accent); padding-bottom: 10px; }
+    header .item { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+    header h1 { margin: 4px 0 0; font-size: 1.25rem; }
+    header .center { margin: 6px 0 0; font-size: 0.86rem; font-weight: 700; }
+    header .center span { font-weight: 400; color: var(--muted); }
+    p.lead { font-size: 0.84rem; margin: 12px 0 4px; }
+    h2 { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--accent);
+        margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); break-after: avoid; page-break-after: avoid; }
+    h2 span { font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    th, td { border: 1px solid var(--line); padding: 5px 7px; text-align: left; vertical-align: top; }
+    thead th { background: var(--accent-soft); font-weight: 700; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    td.c, th.c { text-align: center; }
+    .muted { color: var(--muted); }
+    .score { display: inline-block; font-weight: 800; padding: 1px 8px; border-radius: 10px; margin: 0 4px 3px 0; }
+    .score.hi { background: #fee2e2; color: #991b1b; } .score.md { background: #dbeafe; color: #1e3a8a; } .score.lo { background: #f1f5f9; color: #475569; }
+    .flag { display: inline-block; font-size: 0.68rem; padding: 0 6px; border-radius: 8px; background: #eef2fa; color: #1f3d7a; margin: 0 3px 3px 0; white-space: nowrap; }
+    .flag.high { background: #fef3c7; color: #92400e; font-weight: 700; }
+    .flag.ccap { background: #dcfce7; color: #166534; }
+    .none { padding: 10px; color: var(--muted); font-style: italic; border: 1px dashed var(--line); font-size: 0.8rem; }
+    footer { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 0.72rem; color: var(--muted); }
+    #msg { padding: 30px; text-align: center; color: var(--muted); }
+    .noprint { text-align: center; margin: 18px; }
+    .noprint button { font: inherit; font-weight: 700; background: var(--accent); color: #fff; border: none;
+        padding: 9px 20px; border-radius: 8px; cursor: pointer; margin: 0 4px; }
+    .noprint button.ghost { background: #fff; color: var(--accent); border: 1px solid #bfdbfe; }
+    @media print {
+        @page { margin: 0; }
+        html, body { margin: 0; padding: 0; background: #fff; }
+        .noprint { display: none; }
+        .sheet { padding: 0.5in; margin: 0; max-width: none; box-shadow: none; border-radius: 0; }
+    }
+</style>
+</head>
+<body>
+
+<div class="noprint">
+    <button type="button" onclick="location.reload()">Refresh</button>
+    <button type="button" class="ghost" onclick="window.print()">&#128424; Print / Save as PDF</button>
+</div>
+
+<div class="sheet">
+    <header>
+        <div class="item">PICC Item PI5.I &middot; Highest-scoring families prioritised on the waiting list</div>
+        <h1>Prevention Initiative Waiting List &mdash; Weighted Eligibility Scores</h1>
+        <p class="center">Children of Promise Christian Dayschool <span>&middot; Millstadt, IL &middot; <span id="asOf"></span></span></p>
+    </header>
+    <p class="lead">Every family completes our pre-enrollment application, which produces a <b>Weighted Eligibility Form</b> and a score from the
+        priority factors they report. The waiting list is ranked by that score, highest first, and openings are offered in that order.
+        The Parent Interview Form and proof of income are collected later, during enrollment.</p>
+    <div id="msg">Reading the waiting list&hellip;</div>
+    <div id="out" style="display:none;"></div>
+    <footer>Score = the weighted eligibility total from the family&rsquo;s pre-enrollment answers (the figure on their Weighted Eligibility Form).
+        Families already enrolled or who declined are not on the list. Contact details are left off this copy.</footer>
+</div>
+
+<script src="app.js"></script>
+<script src="/staff/auth.js"></script>
+<script>
+/* "Save PDF" on the PI5 card opens this page in a hidden frame and waits for these. */
+window.__pdfPending = true;
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const val = v => (v == null || v === 'NULL') ? '' : String(v).trim();
+
+// The waiting-list tabs' split (waitinglist.html getFilteredRows): 0-2 by age at 12 months.
+function ageMonths(r) {
+    const bd = val(r.ChildBirthDate);
+    if (!bd) return null;
+    const born = new Date(bd), now = new Date();
+    if (isNaN(born)) return null;
+    return (now.getFullYear() - born.getFullYear()) * 12 + (now.getMonth() - born.getMonth());
+}
+const GROUPS = [
+    { label: 'Infant', test: r => r.AgeGroup === '0-2' && (ageMonths(r) === null || ageMonths(r) < 12) },
+    { label: 'Toddler', test: r => r.AgeGroup === '0-2' && ageMonths(r) !== null && ageMonths(r) >= 12 },
+    { label: '2-Year Olds', test: r => r.AgeGroup === '2-3' }
+];
+
+// The "Score & Risk Factors" chips, as the Waiting List tab builds them (buildFlags there).
+function flags(r) {
+    const out = [];
+    const hi = l => '<span class="flag high">' + l + '</span>';
+    const lo = l => '<span class="flag">' + l + '</span>';
+    const income = parseInt(r.HouseholdIncome) || 0, hh = parseInt(r.HouseholdSize) || 0;
+    if (income && hh && typeof CCAP_THRESHOLDS !== 'undefined') {
+        const t = CCAP_THRESHOLDS[Math.max(0, Math.min(hh - 1, 7))];
+        if (t && income <= t) out.push('<span class="flag ccap">CCAP eligible</span>');
+    }
+    const yes = k => r[k] === 'Yes';
+    if (yes('Homeless')) out.push(hi('Homeless'));
+    if (yes('FosterAdopted')) out.push(hi('Foster/Adopted'));
+    if (yes('IEP')) out.push(lo('IEP'));
+    if (yes('EarlyIntervention')) out.push(lo('Early Intervention'));
+    if (yes('AbuseHistory')) out.push(lo('Abuse/DV'));
+    if (yes('MentalIllness')) out.push(lo('Mental/Chronic Illness'));
+    if (yes('DcfsInvolvement')) out.push(lo('DCFS'));
+    if (yes('SubstanceAbuse')) out.push(lo('Substance Abuse'));
+    if (yes('CaregiverOther')) out.push(lo('Non-Parent Caregiver'));
+    if (yes('FamilyDeath')) out.push(lo('Family Death'));
+    if (yes('LowBirthWeight')) out.push(lo('Low Birth Weight'));
+    if (yes('ParentIncarcerated')) out.push(lo('Parent Incarcerated'));
+    if (yes('TeenParent')) out.push(lo('Teen Parent'));
+    if (yes('NoHSDiploma')) out.push(lo('No HS Diploma'));
+    if (yes('BornOutsideUS')) out.push(lo('Immigrant/Refugee'));
+    if (yes('NonEnglishHome')) out.push(lo('Non-English Home'));
+    if (yes('ActiveMilitary')) out.push(lo('Military'));
+    if (val(r.PublicBenefits)) out.push(lo('Public Benefits'));
+    if (val(r.LivingSituation) === 'Single Parent') out.push(lo('Single Parent'));
+    return out.join('');
+}
+
+(async function () {
+    const msg = document.getElementById('msg'), out = document.getElementById('out');
+    try {
+        document.getElementById('asOf').textContent = 'As of ' + new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+        const [res] = await Promise.all([
+            apiFetch('/api/waitinglist'),
+            (typeof loadGuidelines === 'function' ? loadGuidelines() : Promise.resolve()).catch(() => null)
+        ]);
+        if (res.status === 401) throw new Error('not signed in as a centre admin');
+        const rows = await res.json().catch(() => null);
+        if (!res.ok) throw new Error((rows && rows.error) || ('HTTP ' + res.status));
+        if (!Array.isArray(rows)) throw new Error('unexpected reply from the server');
+
+        const live = rows.filter(r => r.WaitlistStatus !== 'Declined' && r.WaitlistStatus !== 'Enrolled');
+        let h = '';
+        GROUPS.forEach(g => {
+            const list = live.filter(g.test).sort((a, b) =>
+                ((parseInt(b.Score) || 0) - (parseInt(a.Score) || 0)) || val(a.SubmittedAt).localeCompare(val(b.SubmittedAt)));
+            h += '<h2>' + esc(g.label) + ' <span>&middot; ' + list.length + ' famil' + (list.length === 1 ? 'y' : 'ies') + ', highest score first</span></h2>';
+            if (!list.length) { h += '<div class="none">No families waiting in this group.</div>'; return; }
+            h += '<table><thead><tr><th class="c" style="width:30px;">Rank</th><th style="width:150px;">Family</th><th style="width:120px;">Child</th>'
+                + '<th>Score &amp; risk factors</th><th style="width:82px;">Applied</th><th style="width:82px;">Requested start</th><th style="width:84px;">Status</th></tr></thead><tbody>'
+                + list.map((r, i) => {
+                    const score = parseInt(r.Score) || 0;
+                    const cls = score >= 50 ? 'hi' : score >= 10 ? 'md' : 'lo';
+                    const status = val(r.WaitlistStatus) || 'Pending';
+                    return '<tr><td class="c">' + (i + 1) + '</td>'
+                        + '<td><b>' + esc(val(r.LastName) + ', ' + val(r.FirstName)) + '</b>' + (val(r.City) ? '<div class="muted">' + esc(val(r.City)) + '</div>' : '') + '</td>'
+                        + '<td>' + esc(val(r.ChildName) || val(r.ChildrenInfo) || '\u2014') + '</td>'
+                        + '<td><span class="score ' + cls + '">' + score + ' pts</span>' + flags(r) + '</td>'
+                        + '<td>' + esc(val(r.SubmittedAt).split(' ')[0] || '\u2014') + '</td>'
+                        + '<td>' + esc(val(r.ChildStartDate).split(' ')[0] || '\u2014') + '</td>'
+                        + '<td>' + esc(status) + '</td></tr>';
+                }).join('')
+                + '</tbody></table>';
+        });
+        out.innerHTML = h;
+        msg.style.display = 'none';
+        out.style.display = '';
+        window.__pdfReady = true;
+    } catch (err) {
+        // Say so plainly: an empty list would read as "nobody is waiting".
+        msg.style.color = '#b91c1c'; msg.style.fontWeight = '700';
+        msg.textContent = 'Could not read the waiting list (' + (err.message || err) + '). Sign in at /me and reload. Nothing has been deleted.';
+        window.__pdfError = err.message || String(err);
+    }
+})();
+</script>
+</body>
+</html>
