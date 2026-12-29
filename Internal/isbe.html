@@ -4694,7 +4694,18 @@ const PICC_ITEMS = [
     },
     {
         num: 'PI4', title: 'Policies and procedures developed',
-        requires: 'Written program policies and procedures are in place.',
+        requires: 'Written policies and procedures that guide staff to comply with the mandated reporting laws for child abuse and neglect (FY2027 PICC PI4.A).',
+        /* FY27 PICC p.3: the monitor accepts the mandated reporting policy in a Policies and
+           Procedures Manual, an Employee Handbook, or a similar document. We use the Employee
+           Handbook (section 4.5, strengthened Dec 2026 with the step-by-step procedure), so no
+           separate manual is needed. One line, label kept so a filed file keeps its tag. */
+        evidenceTypes: [
+            { label: 'Policies and procedures manual (Employee Handbook \u00a74.5, mandated reporting)',
+              open: { href: '/pas/employee-handbook-2026.html#mandated-reporting',
+                      pdf: { name: 'Employee Handbook 2026' },
+                      tip: 'Open the Employee Handbook at section 4.5, Mandated Reporting.' } }
+        ],
+        guidance: 'Accepted evidence: written mandated reporting policies and procedures for staff in a Policies and Procedures Manual, an Employee Handbook, or a similar document (23 Ill. Adm. Code 2050 Appendix B). Ours is Employee Handbook \u00a74.4\u20134.5: every employee is a mandated reporter, calls the DCFS hotline (1-800-25-ABUSE) themselves, does not investigate, documents the call, and renews Mandated Reporter training at least every three years.',
         evidence: 'Policies and procedures manual.'
     },
     {
