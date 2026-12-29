@@ -478,6 +478,7 @@
         .pi5-chart td { white-space:normal; }
         .pi5-chart td.pi5-name, .pi5-chart .cf-pill, .pi5-chart .pi5-pts { white-space:nowrap; }
         .pi5-chart .scr-meta { white-space:nowrap; }
+        .pi5-chart .scr-flag { white-space:nowrap;display:inline-block; }   /* a flag wraps whole, never mid-word */
         .pi5-chart tbody tr.pi5-room-row td, .pi5-chart tbody tr.pi5-room-row:nth-child(n) td,
         .pi5-chart tbody tr.pi5-room-row:hover td { background:#eef2fa !important;color:#1f3d7a !important;font-size:0.66rem;font-weight:800;
                         text-transform:uppercase;letter-spacing:0.05em;padding:4px 8px;border-bottom:1px solid #dbe3f3; }
@@ -5737,8 +5738,22 @@ function piScreeningChartHtml() {
         var ps = (psSt === 'form' || psSt === 'tick' || psSt === 'unknown')
             ? teacherPill(s, 'PermissionSlip', '')
             : '<a class="cf-pill cf-pill-clear" href="#" title="No signed screening permission for ' + escapeHtml(activeSchoolYear) + ' yet. Click to open the permission slip." onclick="event.preventDefault();openPermissionSlip(' + s.Id + ')">not started</a>';
-        var asq = teacherPill(s, 'BegASQ', screeningMeta(s, 'ASQ-3', 'Beginning', false));
-        var ase = teacherPill(s, 'BegASE', screeningMeta(s, 'ASQ:SE-2', 'Beginning', false));
+        /* One line per screening: the date goes INSIDE the roster's pill ("✓ 9/12/26") and
+           only a concern / monitor / referred flag sits beside it, so every row is the same
+           height. Same pill, colour, tooltip and click as the roster. */
+        var scrCell = function (field, type) {
+            var rec = (screeningData[s.Id] || {})[type + '|Beginning'] || null;
+            var pill = teacherPill(s, field, '');
+            var d = rec && rec.ScreeningDate ? shortDate(rec.ScreeningDate) : '';
+            if (d) pill = pill.replace('\u2713 on file', '\u2713 ' + d);
+            var flag = !rec ? ''
+                : rec.Flag === 'concern' ? '<span class="scr-flag concern" title="Screening indicated a concern">concern</span>'
+                : rec.Flag === 'monitor' ? '<span class="scr-flag monitor" title="Screening fell in the monitoring zone">monitor</span>' : '';
+            if (rec && String(rec.ReferralMade).toLowerCase() === 'yes') flag += '<span class="scr-flag referred" title="Referral was made">referred</span>';
+            return pill + flag;
+        };
+        var asq = scrCell('BegASQ', 'ASQ-3');
+        var ase = scrCell('BegASE', 'ASQ:SE-2');
         var rs = piDocFormCell(s, 'ScreeningResultsShared', 'screeningResultsShared', 'Results-shared record');
         return '<tr class="' + (piRowDone(s, fields) ? 'pi5-done' : 'pi5-open') + '">'
             + piNameCell(s)
