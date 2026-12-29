@@ -192,7 +192,7 @@ function buildMonitoringExport(deps, program, year) {
     };
     const stripOwn = name => String(name || '').replace(DOC_ITEM_PREFIX, '') || name;
 
-    let top = '', tree = [], childRoot = '', childBuckets = [], fieldBucket = {};
+    let top = '', tree = [], childRoot = '', childBuckets = [], fieldBucket = {}, referralExtraDir = '';
     if (program === 'PI') {
         const map = require('./pi-monitoring-folders.js');
         top = 'PICC';
@@ -212,6 +212,9 @@ function buildMonitoringExport(deps, program, year) {
         ['BegASE', 'EndASQ', 'EndASE'].forEach(f => { if (fieldBucket.BegASQ) fieldBucket[f] = fieldBucket.BegASQ; });
         ['FallReport', 'EndYearReport'].forEach(f => { if (fieldBucket.MidYearReport) fieldBucket[f] = fieldBucket.MidYearReport; });
         if (fieldBucket.BegASQ) fieldBucket.ScreeningResultsShared = fieldBucket.BegASQ;
+        // Referral is mapped to two folders (PI7 B and PI10 I); the second is the copy target.
+        const refDirs = childBuckets.filter(b => b.field === 'Referral').map(b => b.dir);
+        referralExtraDir = refDirs.find(d => d !== fieldBucket.Referral) || '';
         const we = tree.find(t => t.field === 'WeightedEligibility');
         if (we) fieldBucket.WeightedEligibility = we.dir;
         // Every folder, even an empty one, so the tree matches SharePoint exactly.
@@ -294,7 +297,7 @@ GO
                 FROM ChildFiles
                 WHERE StudentId IN (${inList})
                   AND (SchoolYear=${esc(year)}
-                       OR (FormField='ParentInterview' AND Kind='interviewform')
+                       OR (FormField='ParentInterview' AND Kind IN ('interviewform','interviewpdf'))
                        OR (FormField='FamilyCenteredAssessment' AND Kind='initialasq')
                        OR (FormField='FamilyGoalPlan' AND Kind='initialase')
                        OR (FormField='WeightedEligibility' AND Kind='generated'))
@@ -324,10 +327,23 @@ GO
             const last = who.split(',')[0].trim();
             const nice = last && base.toLowerCase().indexOf(last.toLowerCase()) !== -1 ? base : who + ' - ' + base;
             addFile(dir, resolveDocPath(rel), nice, rel);
+            /* A Referral is evidence for two items: PI7.B (referral system used) and PI10.I
+               (children with a concern were referred). Both folders hold the same form, so the
+               one file is copied into each. fieldBucket keeps only the first folder per field. */
+            if (program === 'PI' && field === 'Referral' && referralExtraDir && referralExtraDir !== dir) {
+                addFile(referralExtraDir, resolveDocPath(rel), nice, rel);
+            }
             childCount++;
         };
         const hasIncome = {};
+        /* An unsigned/portal interview's filed PDF ('interviewpdf') is the fallback: a signed
+           scan or a signed copy (signature rows) for the same child is the better document,
+           so the fallback is skipped when either exists. */
+        const hasSignedInterview = {};
+        files.rows.forEach(r => { if (r.FormField === 'ParentInterview' && r.Kind === 'interviewform') hasSignedInterview[String(r.StudentId)] = true; });
+        sigs.rows.forEach(r => { if (r.FormField === 'ParentInterview') hasSignedInterview[String(r.StudentId)] = true; });
         files.rows.forEach(r => {
+            if (r.FormField === 'ParentInterview' && r.Kind === 'interviewpdf' && hasSignedInterview[String(r.StudentId)]) return;
             const field = r.FormField === 'ChildDoc' ? (CHILD_DOC_FIELD[r.Kind] || '') : r.FormField;
             if (field === 'ProofOfIncome') hasIncome[String(r.StudentId)] = true;
             place(r.StudentId, field, r.RelPath, r.FileName);

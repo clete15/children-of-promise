@@ -13,6 +13,8 @@ const crypto = require('crypto');
    trade is worth it here. */
 // jpegSize doubles as "is this really a readable JPEG?" when a signature arrives.
 const { buildFormPdf, jpegSize } = require('./pdf-form.js');
+// DOM-free half of the Parent Interview schema: used to print a portal-typed interview.
+const piInterviewSchema = require('./pi-interview-schema.js');
 
 /* Prevent crashes from unhandled errors.
 
@@ -3129,6 +3131,19 @@ ELSE
         sql += `DELETE FROM ChildSignatures WHERE StudentId=${studentId} AND SchoolYear=${esc(year)} `
             + `AND FormField=${esc(d.field)} AND Role=${esc(role)};\n`;
     });
+    /* A Parent Interview filed with no signature has no ChildSignatures row, so nothing
+       would say where its PDF is and the monitoring zip could not find it. Record it as
+       ChildFiles kind 'interviewpdf'. That kind is NOT a scan ('interviewform') and not a
+       signature, so the roster still reads the interview as an unsigned draft. Once a
+       signed copy exists the signature rows carry the PDF and this pointer is removed. */
+    if (d.field === 'ParentInterview') {
+        sql += childFileEnsureSQL()
+            + `DELETE FROM ChildFiles WHERE StudentId=${studentId} AND FormField='ParentInterview' AND Kind='interviewpdf';\n`;
+        if (!signatures.length) {
+            sql += `INSERT INTO ChildFiles (StudentId,SchoolYear,FormField,Kind,FileName,RelPath,UploadedBy,UploadedAt)
+VALUES (${studentId},${esc(year)},'ParentInterview','interviewpdf',${esc(path.basename(target))},${esc(rel)},${esc('system-generated')},GETDATE());\n`;
+        }
+    }
     const r = runSQL(sql);
     if (!r.ok) {
         return { status: 500, body: {
@@ -3137,6 +3152,45 @@ ELSE
     }
     return { status: 200, body: {
         success: true, relPath: rel, name: path.basename(target), bytes: pdf.length, sigImages: sigImgRel } };
+}
+
+/* Files the Parent Interview PDF for an interview that exists only as database rows (typed
+   by the family in the parent portal). Same PDF, same folder and same records as a staff
+   save, built from the schema's own printable blocks, so there is one document layout.
+   A drawn signature (JPEG data URL) is filed as the parent's signature; anything else is
+   filed as an unsigned copy. fd = the form answers keyed by schema id.
+   Returns { status, body } like fileChildSignedForm. */
+function fileInterviewPdfFromData(studentId, year, fd, meta) {
+    const id = parseInt(studentId, 10);
+    if (!id) return { status: 400, body: { error: 'Invalid student id' } };
+    meta = meta || {};
+    fd = fd || {};
+    const s = runSQLRows(
+        `SELECT ISNULL(First_Name,'') AS First_Name, ISNULL(Last_Name,'') AS Last_Name,
+                ISNULL(CAST(Birth_date AS NVARCHAR(20)),'') AS Birth_date
+         FROM rptMasterEnrollment WHERE Id=${id}`);
+    if (!s.ok) return { status: 500, body: { error: 'Could not read the child: ' + s.error } };
+    const kid = s.rows[0] || {};
+    const childName = [kid.Last_Name, kid.First_Name].filter(Boolean).join(', ');
+    const sig = String(meta.parentSignature || fd.parentSignature || '');
+    const drawn = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(sig);
+    return fileChildSignedForm({
+        studentId: id, field: 'ParentInterview', program: 'PI', year: year,
+        formTitle: 'Prevention Initiative Parent Interview Form',
+        childName: childName, capturedOn: meta.capturedOn || 'parent portal',
+        rows: [
+            { label: 'Child', value: childName },
+            { label: 'Date of birth', value: kid.Birth_date || '' },
+            { label: 'Interview date', value: meta.interviewDate || '' },
+            { label: 'Preferred language', value: meta.preferredLanguage || '' },
+            { label: 'Translator needed', value: meta.translatorNeeded || '' },
+            { label: 'Translator arrangements', value: meta.translatorArrangements || '' }
+        ],
+        blocks: piInterviewSchema.interviewFormBlocks(fd),
+        allowUnsigned: true,
+        signatures: drawn ? [{ role: 'parent', label: 'Parent/Guardian signature', name: '',
+                               date: meta.interviewDate || '', dataUrl: sig }] : []
+    });
 }
 
 /* Uploaded child evidence that is a scan or photo rather than something signed in
@@ -7898,6 +7952,57 @@ SELECT @@ROWCOUNT AS Copied;`;
         return sendJSON(res, 200, rows.length ? rows[0] : null);
     }
 
+    /* One-time catch-up (IT admin). PI children with a saved Parent Interview but no PDF the
+       monitoring zip can find: no scan, no filed copy, no signature row. Default is a DRY
+       RUN that only lists them; add ?apply=1 to build and file their PDFs. Safe to repeat:
+       a child who now has a PDF no longer matches. Never touches a child with a scan. */
+    if (req.method === 'POST' && url === '/api/admin/interview-pdf-backfill') {
+        if (!checkITAdmin(req, res)) return;
+        const apply = /(^|[?&])apply=1(&|$)/.test(req.url.split('?')[1] || '');
+        const list = runSQLRows(
+            `SELECT DISTINCT pi.StudentId, ISNULL(e.Last_Name,'') AS Last_Name, ISNULL(e.First_Name,'') AS First_Name
+             FROM ParentInterviews pi JOIN rptMasterEnrollment e ON e.Id=pi.StudentId
+             WHERE e.PFA_PI_na='PI'
+               AND NOT EXISTS (SELECT 1 FROM ChildFiles f WHERE f.StudentId=pi.StudentId AND f.FormField='ParentInterview' AND f.Kind IN ('interviewform','interviewpdf'))
+               AND NOT EXISTS (SELECT 1 FROM ChildSignatures s WHERE s.StudentId=pi.StudentId AND s.FormField='ParentInterview')`,
+            parentInterviewEnsureSQL() + childFileEnsureSQL() + childSignatureEnsureSQL());
+        if (!list.ok) return sendJSON(res, 500, { error: 'Could not list the interviews: ' + list.error });
+        const out = { apply: apply, candidates: list.rows.length, filed: [], failed: [], children: list.rows.map(r => r.Last_Name + ', ' + r.First_Name) };
+        if (!apply) return sendJSON(res, 200, out);
+        list.rows.forEach(r => {
+            const name = r.Last_Name + ', ' + r.First_Name;
+            try {
+                // One child per query: the FormData blob can carry a signature image.
+                const q = runSQLRows(
+                    `SELECT TOP 1 ISNULL(pi.SchoolYear,'') AS SchoolYear, ISNULL(pi.InterviewDate,'') AS InterviewDate,
+                            ISNULL(pi.PreferredLanguage,'') AS PreferredLanguage, ISNULL(pi.TranslatorNeeded,'') AS TranslatorNeeded,
+                            ISNULL(CAST(pi.TranslatorArrangements AS NVARCHAR(MAX)),'') AS TranslatorArrangements,
+                            ISNULL(CAST(pi.FormData AS NVARCHAR(MAX)),'') AS FormData,
+                            ISNULL(CAST(pi.ParentGoals AS NVARCHAR(MAX)),'') AS ParentGoals,
+                            ISNULL(CAST(pi.ParentConcerns AS NVARCHAR(MAX)),'') AS ParentConcerns,
+                            ISNULL(CAST(pi.ChildStrengths AS NVARCHAR(MAX)),'') AS ChildStrengths,
+                            ISNULL(CAST(pi.Notes AS NVARCHAR(MAX)),'') AS Notes
+                     FROM ParentInterviews pi WHERE pi.StudentId=${parseInt(r.StudentId, 10)} ORDER BY ${PI_INTERVIEW_ORDER}`);
+                if (!q.ok || !q.rows.length) throw new Error(q.error || 'no interview row');
+                const row = q.rows[0];
+                let fd = {};
+                try { fd = row.FormData ? JSON.parse(row.FormData) : {}; } catch (e) { fd = {}; }
+                // Older rows kept the four summary answers only in their own columns.
+                if (!fd.parentGoals && row.ParentGoals) fd.parentGoals = row.ParentGoals;
+                if (!fd.parentConcerns && row.ParentConcerns) fd.parentConcerns = row.ParentConcerns;
+                if (!fd.childStrengths && row.ChildStrengths) fd.childStrengths = row.ChildStrengths;
+                if (!fd.additionalNotes && row.Notes) fd.additionalNotes = row.Notes;
+                const done = fileInterviewPdfFromData(r.StudentId, resolveSchoolYear(row.SchoolYear), fd, {
+                    interviewDate: row.InterviewDate, preferredLanguage: row.PreferredLanguage,
+                    translatorNeeded: row.TranslatorNeeded, translatorArrangements: row.TranslatorArrangements,
+                    capturedOn: 'backfill' });
+                if (done.status === 200) out.filed.push(name);
+                else out.failed.push(name + ': ' + ((done.body && done.body.error) || done.status));
+            } catch (e) { out.failed.push(name + ': ' + e.message); }
+        });
+        return sendJSON(res, 200, out);
+    }
+
     // POST save parent interview (internal - protected)
     if (req.method === 'POST' && url.startsWith('/api/parent-interview/')) {
         if (!checkClassroomAuth(req, res)) return;
@@ -8441,6 +8546,16 @@ IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='PreEnr
                 const r = runSQL(sql);
                 if (!r.ok) return sendJSON(res, 500, { error: r.error });
                 fillFamilyFromForm(studentId, 'interview', 'parent portal');
+                /* File the PDF too, so a portal interview is evidence in the child's folder
+                   and in the monitoring zip like a staff-entered one. The answers are already
+                   saved, so a filing failure is logged, never shown as a failed submit. */
+                try {
+                    const filed = fileInterviewPdfFromData(studentId, formYear, data, {
+                        interviewDate: data.signDate || '', parentSignature: data.parentSignature || '',
+                        preferredLanguage: summary.prefLang, translatorNeeded: summary.translatorNeeded,
+                        translatorArrangements: summary.translatorArrangements });
+                    if (filed.status !== 200) console.error('[PORTAL INTERVIEW PDF] student ' + studentId + ': ' + JSON.stringify(filed.body));
+                } catch (e) { console.error('[PORTAL INTERVIEW PDF] student ' + studentId + ': ' + e.message); }
                 return sendJSON(res, 200, { success: true });
             }
 
@@ -10417,7 +10532,12 @@ GO
         let destFolder = visitPath;
         try {
             const idx = indexYearFolder(programFolder, visitFolderName);
-            const entry = idx && idx.items && idx.items[itemRaw];
+            /* A card that spans several folders (PI8 = PI8.A + PI8.B) sends ?sub= naming the
+               one this line files into. Restricted to an item-number shape; it only ever
+               selects among folders the index already holds. */
+            const subRaw = String(qs.get('sub') || '').trim();
+            const lookupKey = /^[A-Za-z]+\d+\.[A-Z]$/.test(subRaw) ? subRaw : itemRaw;
+            const entry = idx && idx.items && (idx.items[lookupKey] || idx.items[itemRaw]);
             if (entry && Array.isArray(entry.folderPaths) && entry.folderPaths.length) {
                 const abs = path.join(DR, entry.folderPaths[0]);
                 if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) destFolder = abs;

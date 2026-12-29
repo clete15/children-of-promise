@@ -471,6 +471,7 @@
         .pi5-chart td { color:#0f172a !important;text-align:left;padding:3px 8px;border-bottom:1px solid #f1f5f9;
                         vertical-align:middle;white-space:nowrap;line-height:1.3;height:auto; }
         .pi5-chart th.c, .pi5-chart td.c { text-align:center; }
+    .pi5-chart tr.pi5-subhead th { padding-top:0; }
         .pi5-chart td.pi5-name { font-weight:600; }
         .pi5-chart tr.pi5-done td.pi5-name { box-shadow:inset 3px 0 0 #16a34a; }
         .pi5-chart tr.pi5-open td.pi5-name { box-shadow:inset 3px 0 0 #f59e0b; }
@@ -4799,6 +4800,7 @@ const PICC_ITEMS = [
             'B. Confirmed initial ASQ:SE-2 filed as Individual Family Goal Plan evidence within 6 months of enrollment; review goals annually'
         ],
         childFields: ['FamilyCenteredAssessment', 'FamilyGoalPlan'],
+        childChart: 'family',   // one row per PI child with a pill per initial assessment, like PI5 (Dec 2026)
         guidance: 'Upload the child\u2019s actual initial assessments through these PI6 pills. Do not infer them from Beg ASQ or Beg ASE. A current-year file can be linked later only after it is individually confirmed as that child\u2019s initial assessment.'
     },
     {
@@ -4824,15 +4826,19 @@ const PICC_ITEMS = [
             'A. Written Annual Self-Assessment/Evaluation with measurable outcomes for children and families',
             'B. Written Continuous Quality Improvement Plan, updated annually'
         ],
-        guidance: 'Both documents are required to be in compliance, and both must be valid for the current program year. The Compliance Checklist CQIP is due 30 days from receipt of the monitoring results and must address all non-compliance items by the following fiscal year. CQIP questions go to dec.picqip@illinois.gov.',
-        /* Both point into our own library. They were SharePoint URLs, which meant the two
-           documents a monitor asks for first sat behind a Microsoft sign-in in a copy
-           nothing writes to any more. */
-        docs: [
-            { label: 'PI8.A Self-Assessment', url: 'documents.html?program=PI&year=2026#PI8.A' },
-            { label: 'PI8.B CQIP', url: 'documents.html?program=PI&year=2026#PI8.B' },
-            { label: 'FY27 CQIP form (blank)', url: 'documents/DEC PI - FY27 CQIP.pdf' }
+        guidance: 'Both documents are required to be in compliance, and both must be valid for the current program year. The Compliance Checklist CQIP is due 30 days from receipt of the monitoring results and must address all non-compliance items by the following fiscal year. CQIP questions go to dec.picqip@illinois.gov. ASK AT THE JAN 4, 2027 PREP MEETING: the self-assessment (3/20/2026) and the signed CQIP follow-up (5/25/2026) belong to 2025-26. Will the monitor accept them as current for the 2027 visit, or expect FY27 versions? Also confirm that the 2027 results start a new CQIP on the FY27 form, and whether the May 2026 follow-up needed its own signature and date.',
+        /* Two upload lines (Dec 2026), one per sub-item, so each document is filed on its own
+           line and turns blue. `item` names the library folder the file goes into (PI8.A or
+           PI8.B); the card itself stays PI8. Both are completed after the monitoring visit
+           (the folders are named "Completed after Monitoring Visit"), which is why the
+           2026 self-assessment and the signed May 2026 CQIP update are filed here. */
+        evidenceTypes: [
+            { label: 'PI8.A Written annual self-assessment', code: 'annual-self-assessment', item: 'PI8.A' },
+            { label: 'PI8.B Written CQIP (signed plan and signed annual update)', code: 'written-cqip', item: 'PI8.B' }
         ]
+        /* The three link buttons that sat here (PI8.A, PI8.B, blank FY27 form) were removed
+           Dec 2026: the two upload lines above file into those same folders and list what is
+           on file. The blank form is still at Internal/documents/DEC PI - FY27 CQIP.pdf. */
     },
     {
         num: 'PI9', title: 'Staff development and professional development plans',
@@ -4851,7 +4857,9 @@ const PICC_ITEMS = [
             'H. Evidence the screening results were shared with the parent/guardian',
             'I. Children identified with concerns referred for further evaluation'
         ],
-        childFields: ['PermissionSlip', 'BegASQ', 'BegASE', 'ScreeningResultsShared'],
+        /* Results Shared is the signed scored summary behind a green Beg ASQ / Beg ASE (see
+           piScreeningChartHtml), so it is no longer a field counted separately. */
+        childFields: ['PermissionSlip', 'BegASQ', 'BegASE'],
         childChart: 'screening',   // per-child chart like PI5 (Dec 2026)
         guidance: 'More than one tool may be needed for a comprehensive screening; ASQ-3 plus ASQ:SE-2 together satisfy it. Permission forms are valid July 1 to June 30 and must exist for every child screened. The results-shared documentation needs seven components: child name, tool used, evidence shared, shared with whom, date screened, date shared, and screener name.'
     }
@@ -5528,7 +5536,32 @@ function piccChildStats(item, program) {
         : students.filter(function (s) {
             return s.PFA_PI_na === prog && (s.Active === 'Yes' || s.Active === 'YES');
         });
-    return ChildForms.rollup(item.childFields, roster, trackingData);
+    /* Proof of income is recorded in several places and the count used to read only one of
+       them (the ISBETracking tick), so PI5 said "0 of 18" while the chart beside it showed
+       15 children with proof on file. Count the same facts the chart shows. The overlay is a
+       copy; trackingData itself is not changed. */
+    var tracking = trackingData;
+    if (item.childFields.indexOf('ProofOfIncome') !== -1) {
+        tracking = {};
+        roster.forEach(function (s) {
+            var t = Object.assign({}, trackingData[s.Id] || {});
+            if (hasProofOfIncome(s)) t.ProofOfIncome = 1;
+            tracking[s.Id] = t;
+        });
+    }
+    return ChildForms.rollup(item.childFields, roster, tracking);
+}
+
+/* True when this child has proof of income on file by ANY route: the enrollment record's
+   flag (income upload on the roster / Child Files), the ISBE tick, the Child Files
+   checklist, or a scan filed under Child Files -> Administrative. One definition, used by
+   both the PI5 chart and its count. */
+function hasProofOfIncome(s) {
+    var id = s.Id;
+    return String(s.ProofOfIncomeUploaded) === '1' || s.ProofOfIncomeUploaded === 1 || s.ProofOfIncomeUploaded === true
+        || !!(trackingData[id] || {}).ProofOfIncome
+        || !!(docChecklist[String(id)] || {}).incomeproof
+        || !!(window.ChildForms && ChildForms.hasFile(id, 'ChildDoc', 'incomeproof'));
 }
 
 function statusPill(state, text) {
@@ -5619,9 +5652,8 @@ function piChildChartHtml() {
         var we = rel
             ? '<a class="cf-pill" href="#" title="Open the Weighted Eligibility Form" onclick="event.preventDefault();openDoc(\'' + q(rel) + '\',\'Weighted Eligibility\',true)">\u2713 Open</a>' + pts
             : '<a class="cf-pill cf-pill-clear" href="#" title="No Weighted Eligibility Form on file. Click to build it from the family\u2019s pre-enrollment answers." onclick="event.preventDefault();pi5CreateWeighted(' + id + ',this)">Create form</a>';
-        // Proof of Income: the roster's flag, or the ISBE tick (the PI5 count uses the tick).
-        var poi = String(s.ProofOfIncomeUploaded) === '1' || s.ProofOfIncomeUploaded === 1 || s.ProofOfIncomeUploaded === true
-            || !!(trackingData[id] || {}).ProofOfIncome;
+        // Proof of Income: any of the places it is recorded (see hasProofOfIncome).
+        var poi = hasProofOfIncome(s);
         // Parent Interview: a signed scan or a signed electronic form is on file; a saved unsigned one is a draft.
         var ticked = !!(trackingData[id] || {}).ParentInterview;
         var st = ChildForms.state(id, 'ParentInterview', ticked, true);
@@ -5730,8 +5762,11 @@ function piScreeningChartHtml() {
         return s.PFA_PI_na === 'PI' && /^yes$/i.test(String(s.Active || ''));
     }).sort(piSortByName);
     if (!kids.length) return '<div class="pi5-chart-note">No active PI children.</div>';
-    var fields = ['PermissionSlip', 'BegASQ', 'BegASE', 'ScreeningResultsShared'];
-    var rows = piRoomGroups(kids, 5, function (s) {
+    /* Results Shared is no longer a field of its own here (Dec 2026). It is the scored
+       summary the teacher adds up and shares with the parent, signed by both, which is the
+       same fact a green Beg ASQ / Beg ASE already requires, so it cannot be tracked twice. */
+    var fields = ['PermissionSlip', 'BegASQ', 'BegASE'];
+    var rows = piRoomGroups(kids, 7, function (s) {
         var t = trackingData[s.Id] || {};
         // Permission slip: the roster pill when on file, otherwise open the slip here.
         var psSt = ChildForms.state(s.Id, 'PermissionSlip', !!t.PermissionSlip, true);
@@ -5746,6 +5781,19 @@ function piScreeningChartHtml() {
             var pill = teacherPill(s, field, '');
             var d = rec && rec.ScreeningDate ? shortDate(rec.ScreeningDate) : '';
             if (d) pill = pill.replace('\u2713 on file', '\u2713 ' + d);
+            /* A green pill opens the questionnaire the parent filled out at the screening
+               (the upload), which is what the column is evidence of. The roster's own pill
+               opens the signed scored summary instead; that is now the Results Shared
+               column's job. Colour and state are unchanged. */
+            var stNow = ChildForms.state(s.Id, field, !!t[field], true);
+            var upFile = ChildForms.screeningUpload(s.Id, field);
+            if (stNow === 'form' && upFile && upFile.relPath) {
+                var upName = upFile.name || (upFile.relPath.split('/').pop() || 'questionnaire');
+                pill = '<a class="cf-pill" href="#" title="Open the completed ' + ChildForms.screeningTool(field)
+                    + ' questionnaire the family filled out at the screening." onclick="event.preventDefault();openDoc(\''
+                    + escapeHtml(upFile.relPath).replace(/'/g, "\\'") + '\',\'' + escapeHtml(upName).replace(/'/g, "\\'")
+                    + '\',true)">\u2713 ' + (d || 'on file') + '</a>';
+            }
             var flag = !rec ? ''
                 : rec.Flag === 'concern' ? '<span class="scr-flag concern" title="Screening indicated a concern">concern</span>'
                 : rec.Flag === 'monitor' ? '<span class="scr-flag monitor" title="Screening fell in the monitoring zone">monitor</span>' : '';
@@ -5754,10 +5802,55 @@ function piScreeningChartHtml() {
         };
         var asq = scrCell('BegASQ', 'ASQ-3');
         var ase = scrCell('BegASE', 'ASQ:SE-2');
-        var rs = piDocFormCell(s, 'ScreeningResultsShared', 'screeningResultsShared', 'Results-shared record');
-        return '<tr class="' + (piRowDone(s, fields) ? 'pi5-done' : 'pi5-open') + '">'
+        /* Results shared with the parent (PI10.H), one pill per tool: the scored summary the
+           teacher added up and shared, signed by both the teacher and the parent. Green opens
+           that signed summary. Anything short of both signatures is amber or clear and opens
+           the screening to finish it. */
+        var sharedCell = function (field) {
+            var tool = ChildForms.screeningTool(field);
+            var scored = ChildForms.hasForm(s.Id, field);
+            var pSig = ChildForms.hasSignature(s.Id, field, 'parent');
+            var sSig = ChildForms.hasSignature(s.Id, field, 'staff');
+            var q = function (x) { return String(x).replace(/"/g, '&quot;'); };
+            if (scored && pSig && sSig) {
+                var sig = signatureFor(s.Id, field, 'staff') || signatureFor(s.Id, field, 'parent');
+                var rel = sig && sig.RelPath;
+                var tip = 'The ' + tool + ' scores were shared with the parent: scored summary signed by the teacher and the parent.';
+                if (!rel) return '<span class="cf-pill" title="' + q(tip) + '">\u2713 shared</span>';
+                return '<a class="cf-pill" href="#" title="' + q(tip + ' Click to open it.') + '" onclick="event.preventDefault();openDoc(\''
+                    + escapeHtml(rel).replace(/'/g, "\\'") + '\',\'' + escapeHtml(rel.split('/').pop() || 'summary').replace(/'/g, "\\'")
+                    + '\',true)">\u2713 shared</a>';
+            }
+            var need = [];
+            if (!scored) need.push('the scores entered');
+            if (!sSig) need.push('the teacher signature');
+            if (!pSig) need.push('the parent signature');
+            var tipOpen = 'Still needed to show the ' + tool + ' results were shared: ' + ChildForms.phraseList(need) + '. Click to open the screening.';
+            var call = screeningOpenCall(s, field);
+            var cls = (scored || pSig || sSig) ? 'cf-pill cf-pill-partial' : 'cf-pill cf-pill-clear';
+            var label = (scored || pSig || sSig) ? '\u25B2 finish' : 'not shared';
+            return (call && call !== 'void 0')
+                ? '<a class="' + cls + '" href="#" title="' + q(tipOpen) + '" onclick="event.preventDefault();' + call + '">' + label + '</a>'
+                : '<span class="' + cls + '" title="' + q(tipOpen) + '">' + label + '</span>';
+        };
+        var rsAsq = sharedCell('BegASQ');
+        var rsAse = sharedCell('BegASE');
+        /* PI10.I: a child whose screening flagged a concern, or who was marked referred, needs
+           the Referral form. It is the same form and the same state as PI7's Referral pill
+           (piDocFormCell), copied here so the screening row shows it. A child with no concern
+           and no referral shows "none needed" and does not hold the row open. */
+        var scrRecs = [(screeningData[s.Id] || {})['ASQ-3|Beginning'], (screeningData[s.Id] || {})['ASQ:SE-2|Beginning']];
+        var needsRef = scrRecs.some(function (r) {
+            return r && (r.Flag === 'concern' || String(r.ReferralMade).toLowerCase() === 'yes');
+        });
+        var refSt = ChildForms.state(s.Id, 'Referral', !!t.Referral, true);
+        var refCell = (needsRef || refSt === 'form')
+            ? piDocFormCell(s, 'Referral', 'referral', 'Referral')
+            : '<span style="color:#94a3b8;font-size:0.72rem;" title="No concern or referral recorded on this child\u2019s screenings">none needed</span>';
+        var rowDone = piRowDone(s, fields) && (!needsRef || piRowDone(s, ['Referral']));
+        return '<tr class="' + (rowDone ? 'pi5-done' : 'pi5-open') + '">'
             + piNameCell(s)
-            + '<td>' + ps + '</td><td>' + asq + '</td><td>' + ase + '</td><td>' + rs + '</td>'
+            + '<td>' + ps + '</td><td>' + asq + '</td><td>' + ase + '</td><td>' + rsAsq + '</td><td>' + rsAse + '</td><td>' + refCell + '</td>'
             + '</tr>';
     });
     var fault = ChildForms.filesState === 'failed'
@@ -5768,11 +5861,40 @@ function piScreeningChartHtml() {
         + '<th title="PI10.G \u2014 written permission, valid July 1 to June 30">Permission Slip</th>'
         + '<th title="PI10.A\u2013F \u2014 ASQ-3, beginning of year">Beg ASQ</th>'
         + '<th title="PI10.A\u2013F \u2014 ASQ:SE-2, beginning of year">Beg ASE</th>'
-        + '<th title="PI10.H \u2014 the seven-component results-shared record">Results Shared</th>'
+        + '<th colspan="2" title="PI10.H \u2014 the teacher adds up the scores and shares them with the parent; the scored summary is signed by both">Results Shared</th>'
+        + '<th title="PI10.I \u2014 children identified with a concern are referred for further evaluation. Same Referral form as PI7.">Referral</th>'
+        + '</tr><tr class="pi5-subhead"><th></th><th></th><th></th><th></th>'
+        + '<th title="ASQ-3 results shared with the parent">ASQ</th><th title="ASQ:SE-2 results shared with the parent">ASE</th><th></th>'
         + '</tr></thead><tbody>' + rows + '</tbody></table>'
         + '<div class="pi5-chart-note">School year ' + escapeHtml(activeSchoolYear)
         + '. A PI screening is green only with all four parts: questionnaire uploaded, scores entered, and the summary signed by parent and staff. '
+        + 'Beg ASQ and Beg ASE open the questionnaire the family filled out; Results Shared opens the scored summary the teacher shared with the parent, signed by both. '
         + 'A concern on a screening needs a referral (PI10.I), recorded on the Referral form.</div>';
+}
+
+/* PI6: every active PI child's two initial-ever assessments, one pill each, in the same
+   chart style as PI5. The pill is the roster's own (familyEvidenceCell): green "on file"
+   opens the file, clear "Upload" opens the upload for that child. */
+function piFamilyChartHtml() {
+    var kids = students.filter(function (s) {
+        return s.PFA_PI_na === 'PI' && /^yes$/i.test(String(s.Active || ''));
+    }).sort(piSortByName);
+    if (!kids.length) return '<div class="pi5-chart-note">No active PI children.</div>';
+    var fields = ['FamilyCenteredAssessment', 'FamilyGoalPlan'];
+    var rows = piRoomGroups(kids, 3, function (s) {
+        return '<tr class="' + (piRowDone(s, fields) ? 'pi5-done' : 'pi5-open') + '">'
+            + piNameCell(s)
+            + '<td>' + familyEvidenceCell(s, 'FamilyCenteredAssessment') + '</td>'
+            + '<td>' + familyEvidenceCell(s, 'FamilyGoalPlan') + '</td>'
+            + '</tr>';
+    });
+    return '<table class="pi5-chart"><thead><tr>'
+        + '<th>PI child (' + kids.length + ')</th>'
+        + '<th title="PI6.A \u2014 the child\u2019s first-ever ASQ-3, filed as Family Centered Assessment evidence">Initial ASQ-3 &middot; PI6.A</th>'
+        + '<th title="PI6.B \u2014 the child\u2019s first-ever ASQ:SE-2, filed as Individual Family Goal Plan evidence">Initial ASQ:SE-2 &middot; PI6.B</th>'
+        + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        + '<div class="pi5-chart-note">Green edge = both on file. These are the child\u2019s first-ever assessments, filed in the permanent Teacher folder; '
+        + 'they are not this year\u2019s Beg ASQ / Beg ASE unless that file is confirmed as the child\u2019s first.</div>';
 }
 
 // Straight to the roster column holding this item's per-child evidence.
@@ -5995,6 +6117,9 @@ function evidenceTypesFor(item) {
             // `source`: an optional page that IS this document (a Handouts/ sheet), shown
             // on the line as a link so the document and its upload sit together.
             return { label: label, code: (t && t.code) || evidenceTypeCode(label),
+                     // `item`: the library sub-folder this line files into when the card spans
+                     // several (PI8 = PI8.A + PI8.B). Absent for every other card.
+                     folderItem: (t && typeof t === 'object' && t.item) || '',
                      source: (t && typeof t === 'object' && t.source) || null,
                      // `open`: a live page that BUILDS this document. Shown as an Open
                      // button on the line: open it, Print / Save as PDF, Upload it here.
@@ -6263,6 +6388,8 @@ function uploadEvidenceFile(num, code, program, file, countPrefix) {
     var qs = 'item=' + encodeURIComponent(num)
         + '&type=' + encodeURIComponent(code)
         + '&program=' + encodeURIComponent(program || 'PI');
+    var lineType = evidenceTypeByCode(num, code);
+    if (lineType && lineType.folderItem) qs += '&sub=' + encodeURIComponent(lineType.folderItem);
     return fetch('/api/picc-evidence-upload?' + qs, {
         method: 'POST',
         headers: (window.CofpAuth && CofpAuth.headers) ? CofpAuth.headers() : {},
@@ -7547,6 +7674,7 @@ function renderPiccItem(item, data) {
     // PI5 shows every child in a chart instead of a list of names.
     var missingNote = item.childChart === 'transfers' ? piTransfersChartHtml()
         : item.childChart === 'screening' ? piScreeningChartHtml()
+        : item.childChart === 'family' ? piFamilyChartHtml()
         : item.childChart ? piChildChartHtml() : childStatsNote(stats);
 
     return '<div class="picc-item">'
