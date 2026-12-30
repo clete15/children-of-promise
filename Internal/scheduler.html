@@ -334,36 +334,34 @@
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 const DAY_FULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
-/* Classroom buckets and the rooms in each (youngest-first, matching every other view).
-   GROUP_OVERRIDE folds one bucket's people into another temporarily WITHOUT touching
-   their room records — used while the 2s room is closed and those staff are covering in
-   Preschool during Janelle's injury leave. Remove the entry to restore it.
+/* ── WHO IS ON THE SCHEDULE, AND WHERE — fed entirely by Classrooms & Staffing ──────────
+   Nothing here names a person or a room. (Dec 2026: it used to. A hard-coded hide list kept
+   Janell off the schedule after she came back, and hard-coded room groups left room 7 out.)
 
-   Section grouping (each headed by the real dimClassrooms room name(s)):
-     Infants                 rooms 1,2  (Infant · Infants / Toddlers)
-     Toddlers                room 3     (Lindsey Runyon, on her own)
-     Toddlers / 2 Year Olds  rooms 4,5  (the 2 Year Olds room combined in here)
-     Pre-School              room 6     (just 6 until Janelle is back)
-     Before and Afterschool  room 8
-   Room 7 (Janelle's "2 & 3 Year Olds") is intentionally not a section while she is
-   out — she is hidden below, so the room has nobody and simply does not appear. */
-const BUCKETS = [
-    { label: 'Infants',       rooms: [1, 2] },
-    { label: 'Toddlers',      rooms: [3] },
-    { label: 'Toddler2s',     rooms: [4, 5] },
-    { label: 'Preschool',     rooms: [6] },
-    { label: 'Afterschool',   rooms: [8] },
-];
-/* Floats / Coverage — staff who are not tied to one room's regular line-up: the
-   director and anyone who has no fixed room of their own. They sit in their own group at
-   the bottom. Membership is by first name, since a float has no fixed RoomNumber.
+   Sections: one per classroom on Classrooms & Staffing (/api/classrooms), in that page's
+   order, headed by the room's real name. Built by loadRooms(). A section's key is "R<n>"
+   (RoomNumber), which is what a coverage line, a "covering" tag and a week placement store.
 
-   NOTE this list no longer decides who can be marked as covering a room — see
-   coverSelectHtml below. It only decides who is GROUPED here instead of under a
-   classroom, so do not add a room teacher to it just to give them a coverage tag:
-   that would take them out of their own room's line-up, which is where they belong. */
+   People: every ACTIVE staff member linked to a classroom there (Teacher 1 or Teacher 2,
+   i.e. Staff.RoomNumber / SecondaryRoomNumber), placed under their own room (RoomNumber,
+   else SecondaryRoomNumber). Plus the Director named on that page (SiteSettings
+   GrantDirector), who sits in the Director section instead of a room. Anyone whose Role is
+   Administrator is never on the schedule. Someone linked to no room is not on it either:
+   to put a person on the schedule, give them a room on Classrooms & Staffing. */
+let BUCKETS = [];                // [{ label: 'R6', rooms: [6] }], from /api/classrooms
+let roomsState = 'idle';         // idle | ready | failed
+const roomKey = n => 'R' + n;
+/* Older saved weeks stored the previous hand-made group names. Read them as the first room
+   of the old group, so an old coverage line or "covering" tag still lands on a real room. */
+const LEGACY_SECTION = { Infants: 1, Toddlers: 3, Toddler2s: 4, Preschool: 6, Afterschool: 8 };
+function normSection(label) {
+    const t = String(label == null ? '' : label).trim();
+    return Object.prototype.hasOwnProperty.call(LEGACY_SECTION, t) ? roomKey(LEGACY_SECTION[t]) : t;
+}
+/* The Director section: the director named on Classrooms & Staffing, and the coverage lines.
+   Its stored label stays 'Floats / Coverage' so placements saved under it still resolve. */
 const FLOAT_LABEL = 'Floats / Coverage';
-const FLOAT_NAMES = ['megan'];
+let directorName = '';           // from SiteSettings GrantDirector, as Classrooms & Staffing shows it
 /* The rooms a shift can be tagged as covering, shown in the per-cell "covering:" picker.
    Built from the classroom bucket labels; the display name resolves to the real room
    name(s) at render time via sectionDisplayName. `exclude` drops the person's OWN room,
@@ -371,15 +369,9 @@ const FLOAT_NAMES = ['megan'];
 function coverChoices(exclude) {
     return BUCKETS.map(b => b.label).filter(l => l !== exclude);
 }
-// No bucket is folded into another right now (Preschool is just room 6 until Janelle
-// returns). Kept as an empty map so the folding machinery stays available.
+// Folds one section into another for display. Empty: nothing is folded. Kept so the
+// folding machinery stays available.
 const GROUP_OVERRIDE = {};
-/* Staff hidden from the scheduler ONLY (their records are untouched) — matched by first
-   name, case-insensitive. Sara and Pamela are not on the weekly chart; Clete is IT/admin,
-   not classroom staff. Remove a name to bring that person back. Janell was hidden here
-   during her injury leave and was brought back on 30 Dec 2026 (she is linked to room 6,
-   Pre-School PFA, so she shows in that section). */
-const HIDE_FROM_SCHEDULE = ['sara', 'pamela', 'clete'];
 
 /* Everyone's STANDING week, by lowercase first name — the starting point the "Fill from
    standing schedule" button writes into whichever week is on screen. Taken from the
@@ -590,13 +582,14 @@ function toMinutes(part, isEnd) {
     return h * 60 + min;
 }
 /* A Float's shift may carry a coverage tag as an "@<room>" suffix, e.g.
-   "9:00-4:00 @Infants". parseShift strips it off and returns it as `cover` so the time
-   pickers see only the time; cellToStored re-appends it on save. */
+   "9:00-4:00 @R2" (room 2). parseShift strips it off and returns it as `cover` so the time
+   pickers see only the time; cellToStored re-appends it on save. An older tag naming a
+   retired group ("@Infants") is read as that group's first room by normSection. */
 function splitCover(text) {
     const t = String(text || '').trim();
     const at = t.indexOf('@');
     if (at === -1) return { time: t, cover: '' };
-    return { time: t.slice(0, at).trim(), cover: t.slice(at + 1).trim() };
+    return { time: t.slice(0, at).trim(), cover: normSection(t.slice(at + 1)) };
 }
 function parseShift(text) {
     const t = splitCover(text).time;
@@ -659,36 +652,61 @@ function weekLabel() {
 }
 
 // ── Load ──────────────────────────────────────────────────────────────────────────
+let staffState = 'idle';         // idle | ready | failed
 async function loadStaff() {
     try {
         const res = await apiFetch('/api/staff');
-        if (res.ok) {
-            const data = await res.json();
-            staff = Array.isArray(data)
-                ? data.filter(s => String(s.Name || '').trim() && !/^new teacher$/i.test(s.Name))
-                : [];
-        }
-    } catch (e) { staff = []; }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!Array.isArray(data)) throw new Error((data && data.error) || 'unexpected reply');
+        // /api/staff returns active staff only, so an inactive person is never listed.
+        staff = data.filter(s => String(s.Name || '').trim() && !/^new teacher$/i.test(s.Name));
+        staffState = 'ready';
+    } catch (e) {
+        // A failed read must not look like "nobody works here" (see sql-reads.md).
+        staff = []; staffState = 'failed';
+        console.error('[Scheduler] staff not read:', e && e.message);
+    }
 }
-// The real room names from the database, keyed by RoomNumber, so each classroom
-// section is headed by its actual name (e.g. "Pre-School", "Infants / Toddlers")
-// rather than an invented label.
+/* The classrooms on Classrooms & Staffing, in that page's order: one section each, headed by
+   the room's real name. */
 let roomName = {};   // RoomNumber(int) -> Room (string)
 async function loadRooms() {
     try {
         const res = await apiFetch('/api/classrooms');
-        if (res.ok) {
-            const data = await res.json();
-            (Array.isArray(data) ? data : []).forEach(r => {
-                const n = parseInt(r.RoomNumber, 10);
-                if (!isNaN(n)) roomName[n] = String(r.Room || '').trim();
-            });
-        }
-    } catch (e) { /* fall back to the bucket label if room names didn't load */ }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!Array.isArray(data)) throw new Error((data && data.error) || 'unexpected reply');
+        roomName = {}; BUCKETS = [];
+        data.forEach(r => {
+            const n = parseInt(r.RoomNumber, 10);
+            if (isNaN(n) || roomName[n] !== undefined) return;
+            roomName[n] = String(r.Room || '').trim();
+            BUCKETS.push({ label: roomKey(n), rooms: [n] });
+        });
+        roomsState = 'ready';
+    } catch (e) {
+        roomsState = 'failed';
+        console.error('[Scheduler] classrooms not read:', e && e.message);
+    }
 }
-/* The heading for a bucket, built from the DB room names it contains. Infants ->
-   "Infant · Infants / Toddlers". Falls back to the bucket's own label if the room
-   names didn't load. */
+/* The Director named on Classrooms & Staffing. Read the same way that page reads it: the
+   saved GrantDirector setting, or that page's default when none has been saved. If it cannot
+   be read, nobody is put in the Director section and the director shows under their room. */
+const DIRECTOR_KEY = 'GrantDirector';
+const DIRECTOR_DEFAULT = 'Megan Nooney';     // must match DIRECTOR_DEFAULT in rooms.html
+async function loadDirector() {
+    try {
+        const res = await apiFetch('/api/site-settings');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        directorName = String((data && data[DIRECTOR_KEY]) || DIRECTOR_DEFAULT).trim();
+    } catch (e) {
+        directorName = '';
+        console.error('[Scheduler] director not read:', e && e.message);
+    }
+}
+/* The heading for a section: the room's real name from Classrooms & Staffing. */
 function bucketLabel(bucket) {
     const names = (bucket.rooms || [])
         .map(n => roomName[n])
@@ -705,7 +723,7 @@ function bucketByLabel(label) { return BUCKETS.find(b => b.label === label); }
    gets a line per room under the Director section, each with its own times. Their own schedule
    row is never moved. Each line lives in `schedule` under the key "c<id>" so the ordinary cell
    editor, dirty tracking and Save buttons work on it unchanged; this map says whose it is. */
-let coverageLines = {};          // 'c12' -> { id: 12, staffId: '9', room: 'Infants' }
+let coverageLines = {};          // 'c12' -> { id: 12, staffId: '9', room: 'R2' }
 const isLineId = id => /^c\d+$/.test(String(id));
 const lineKey = n => 'c' + n;
 function lineLabel(id) {
@@ -733,7 +751,7 @@ async function loadWeek() {
         if (!cd || !Array.isArray(cd.rows)) throw new Error((cd && cd.error) || 'unexpected reply');
         cd.rows.forEach(r => {
             const k = lineKey(r.Id);
-            coverageLines[k] = { id: parseInt(r.Id, 10), staffId: String(r.StaffId), room: String(r.Room), subName: String(r.SubName || '') };
+            coverageLines[k] = { id: parseInt(r.Id, 10), staffId: String(r.StaffId), room: normSection(r.Room), subName: String(r.SubName || '') };
             schedule[k] = { Mon: r.Mon || '', Tue: r.Tue || '', Wed: r.Wed || '', Thu: r.Thu || '', Fri: r.Fri || '' };
         });
     } catch (e) {
@@ -757,7 +775,7 @@ async function loadWeek() {
             }
             (data.rows || []).forEach(r => {
                 schedule[String(r.StaffId)] = { Mon: r.Mon, Tue: r.Tue, Wed: r.Wed, Thu: r.Thu, Fri: r.Fri };
-                if (String(r.Section || '').trim()) placed[String(r.StaffId)] = String(r.Section).trim();
+                if (String(r.Section || '').trim()) placed[String(r.StaffId)] = normSection(r.Section);
             });
             String(data.noSchoolDays || '').split(',').forEach(n => {
                 const i = parseInt(n, 10);
@@ -770,15 +788,29 @@ async function loadWeek() {
 
 // ── Grouping ────────────────────────────────────────────────────────────────────
 function firstName(s) { return String(s.Name || '').trim().split(/\s+/)[0].toLowerCase(); }
-function isHidden(s) { return HIDE_FROM_SCHEDULE.indexOf(firstName(s)) !== -1; }
-function isFloat(s) { return FLOAT_NAMES.indexOf(firstName(s)) !== -1; }
+const isAdministrator = s => /\badministrator\b/i.test(String(s.Role || ''));
+// The director named on Classrooms & Staffing (by full name, case-insensitive).
+function isFloat(s) {
+    return !!directorName && String(s.Name || '').trim().toLowerCase() === directorName.toLowerCase();
+}
+// The person's own room: their first room link if it is a classroom, else their second.
+function homeRoomOf(s) {
+    const has = n => !isNaN(n) && roomName[n] !== undefined;
+    const p = parseInt(s.RoomNumber, 10), q = parseInt(s.SecondaryRoomNumber, 10);
+    return has(p) ? p : (has(q) ? q : null);
+}
+// On the schedule = active (the staff list holds no one else), not an Administrator, and
+// either linked to a classroom or the named director. See the block at the top.
+function onSchedule(s) {
+    if (isAdministrator(s)) return false;
+    return isFloat(s) || homeRoomOf(s) !== null;
+}
+function isHidden(s) { return !onSchedule(s); }
 function rawBucketOf(s) {
-    // Floats (director + anyone who flexes) run between rooms, so they go to the
-    // Floats / Coverage group by name regardless of (missing) RoomNumber.
+    // The director sits in the Director section, running between rooms.
     if (isFloat(s)) return FLOAT_LABEL;
-    const rn = parseInt(s.RoomNumber, 10);
-    const b = BUCKETS.find(x => x.rooms.indexOf(rn) !== -1);
-    return b ? b.label : 'Unassigned';
+    const rn = homeRoomOf(s);
+    return rn !== null ? roomKey(rn) : 'Unassigned';
 }
 /* The sections a person can be placed under: every classroom bucket, plus Floats. */
 function placeableLabels() { return BUCKETS.map(b => b.label).concat([FLOAT_LABEL]); }
@@ -974,6 +1006,13 @@ function renderBody() {
         .sort((a, b) => String(a.Name).localeCompare(String(b.Name)))
         .map(s => '<option value="' + esc(s.Name) + '"></option>').join('');
     const tbody = document.getElementById('schBody');
+    // Say so when a read failed, rather than drawing a schedule with nobody on it.
+    if (staffState === 'failed' || roomsState === 'failed') {
+        tbody.innerHTML = '<tr><td class="sch-empty" colspan="7" style="color:#dc2626;font-weight:700;">Could not read the '
+            + (staffState === 'failed' ? 'staff list' : 'classrooms') + ' from Classrooms &amp; Staffing. Reload the page; '
+            + 'nothing has been changed.</td></tr>';
+        return;
+    }
     if (!groups.length) { tbody.innerHTML = '<tr><td class="sch-empty" colspan="7">No staff to schedule.</td></tr>'; return; }
     let html = '';
     groups.forEach(g => {
@@ -1003,7 +1042,8 @@ function renderBody() {
     tbody.innerHTML = html;
 }
 
-const ROOM_ORDER = BUCKETS.map(b => b.label);
+// Built when asked: BUCKETS only exists once the classrooms have loaded.
+const roomOrder = () => BUCKETS.map(b => b.label);
 // A sub who is not on the staff list carries their typed name; everyone else is looked up.
 function lineStaffName(L) {
     if (L.subName) return L.subName;
@@ -1027,7 +1067,7 @@ const sameWho = (L, who) => who.staffId ? L.staffId === String(who.staffId) : (!
 function coverageRowsHtml() {
     const ids = Object.keys(coverageLines).sort((a, b) => {
         const A = coverageLines[a], B = coverageLines[b];
-        return lineStaffName(A).localeCompare(lineStaffName(B)) || ROOM_ORDER.indexOf(A.room) - ROOM_ORDER.indexOf(B.room);
+        return lineStaffName(A).localeCompare(lineStaffName(B)) || roomOrder().indexOf(A.room) - roomOrder().indexOf(B.room);
     });
     return ids.map(id => {
         const L = coverageLines[id];
@@ -1578,7 +1618,7 @@ async function goThisWeek() {
 
 async function init() {
     weekStart = mondayOf(new Date());
-    await Promise.all([loadStaff(), loadRooms(), loadDefault()]);
+    await Promise.all([loadStaff(), loadRooms(), loadDirector(), loadDefault()]);
     await loadWeek();
     render();
 }
