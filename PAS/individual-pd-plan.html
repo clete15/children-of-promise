@@ -121,6 +121,7 @@
         .btn-print { background: #2c5282; }
         .btn-add { background: #7c3aed; }
         .btn-sug { background: #0f766e; }
+        .btn-all { background: #b45309; }
         .toolbar button:disabled { background: #94a3b8; cursor: default; }
         .hint { font-size: 8.5pt; color: #94a3b8; font-style: italic; }
         @media print {
@@ -144,8 +145,10 @@
     <button class="btn-save" id="btnSave">Save plan</button>
     <button class="btn-add" id="btnAddGoal">+ Goal</button>
     <button class="btn-sug" id="btnSuggest">Suggest goals</button>
+    <button class="btn-all" id="btnAll" style="display:none;" title="Create a plan for every teaching staff member who has none for the selected year, filled in from their credential record">Create plans for everyone</button>
     <button class="btn-print" onclick="window.print()">🖨️ Print</button>
     <span id="msg" class="hint"></span>
+    <span id="planStat" class="hint" style="flex:1 1 100%;"></span>
     <div style="flex:1 1 100%;font-size:8.5pt;color:#94a3b8;">
         Click any underlined area to type. Everything saves together.
     </div>
@@ -335,8 +338,19 @@ function collectSignatures(plan) {
 }
 
 function selectedYear() { return $('yearPick').value || PDSuggest.schoolYearOf(); }
+/* The program year a stored plan belongs to. Older plans were saved with the year written
+   differently ("2025-26") or with none at all, and matching on the exact text hid them under
+   every year, so the page said "no plan" for work that was on file. A missing year is taken
+   from the plan date (the same rule the review-cycle code uses). */
+function yearOfPlan(p) {
+    const raw = String(p.SchoolYear || '').trim();
+    const short = raw.match(/^(\d{4})\s*[-\u2013\/]\s*(\d{2})$/);
+    if (short) return short[1] + '-' + (parseInt(short[1], 10) + 1);
+    if (/^\d{4}\s*[-\u2013\/]\s*\d{4}$/.test(raw)) return raw.replace(/\s*[\u2013\/]\s*/, '-').replace(/\s/g, '');
+    return PDSuggest.schoolYearOf(p.PlanDate);
+}
 function planFor(staffId, sy) {
-    return PLANS.filter(p => String(p.StaffId) === String(staffId) && (p.SchoolYear || '') === sy)
+    return PLANS.filter(p => String(p.StaffId) === String(staffId) && yearOfPlan(p) === sy)
         .sort((a, b) => (+b.Id) - (+a.Id))[0] || null;
 }
 
@@ -531,7 +545,7 @@ async function save() {
         PLANS = after.plans || []; GOALS = after.goals || [];
         if (!planId) {
             const mine = PLANS.filter(p => String(p.StaffId) === String(current.Id)
-                && (p.SchoolYear || '') === sy).sort((a, b) => (+b.Id) - (+a.Id));
+                && yearOfPlan(p) === sy).sort((a, b) => (+b.Id) - (+a.Id));
             planId = mine.length ? mine[0].Id : null;
         }
         if (!planId) throw new Error('plan saved but its id could not be resolved');
@@ -554,10 +568,33 @@ async function save() {
     }
 }
 
+let plansOk = false;     // true only when the stored plans were read successfully
 async function load(selectId) {
-    const [sRes, pRes] = await Promise.all([api('/api/staff'), api('/api/dev-plans').catch(() => null)]);
+    let planErr = '';
+    const [sRes, pRes] = await Promise.all([api('/api/staff'),
+        api('/api/dev-plans').catch(e => { planErr = e.message || 'network error'; return null; })]);
     STAFF = await sRes.json();
-    if (pRes) { const d = await pRes.json(); PLANS = d.plans || []; GOALS = d.goals || []; }
+    plansOk = false;
+    if (pRes) {
+        const d = await pRes.json().catch(() => ({}));
+        if (!pRes.ok || d.error) planErr = d.error || ('HTTP ' + pRes.status);
+        else { PLANS = d.plans || []; GOALS = d.goals || []; plansOk = true; }
+    }
+    /* A failed read must never look like "no plans": say what happened, and what was found. */
+    const stat = $('planStat');
+    if (stat) {
+        if (!plansOk) {
+            stat.style.color = '#b91c1c';
+            stat.textContent = 'Could not read the saved plans (' + (planErr || 'unknown error') + '). "no plan" below does NOT mean none exist.';
+        } else {
+            stat.style.color = '';
+            const byYear = {};
+            PLANS.forEach(p => { const y = yearOfPlan(p); byYear[y] = (byYear[y] || 0) + 1; });
+            stat.textContent = PLANS.length
+                ? 'Plans on file: ' + PLANS.length + ' (' + Object.keys(byYear).sort().map(y => y + ': ' + byYear[y]).join(', ') + ')'
+                : 'No plans are stored yet for anyone.';
+        }
+    }
     if (!$('yearPick').options.length) fillYearOptions();
     const sy = selectedYear();
     const want = selectId || new URLSearchParams(location.search).get('staffId') || (STAFF[0] || {}).Id;
@@ -566,6 +603,8 @@ async function load(selectId) {
         `<option value="${s.Id}">${esc(s.Name)}${planFor(s.Id, sy) ? ' ✓' : ' — no plan'}</option>`).join('');
     $('staffPick').value = want;
     current = STAFF.find(s => String(s.Id) === String($('staffPick').value)) || STAFF[0];
+    // Only someone who can see several people (a director/admin) gets the bulk button.
+    $('btnAll').style.display = STAFF.length > 1 ? '' : 'none';
     render();
 }
 
@@ -575,6 +614,70 @@ $('staffPick').addEventListener('change', e => {
 });
 $('yearPick').addEventListener('change', () => load(current && current.Id));
 $('btnSave').addEventListener('click', save);
+
+/* Create the selected year's plan for everyone who has none, drafted from each person's
+   credential record (the same engine as "Suggest goals"). The self-assessment, supervisor and
+   all signatures are left blank for the person and the director to complete. Anyone who
+   already has a plan for the year is skipped, so pressing it twice changes nothing. Only
+   teaching staff are included: someone with no classroom and no teaching or director role
+   (an owner or administrator) is left out and listed in the confirmation. */
+function isPlanStaff(s) {
+    return !!(s.Classroom || s.SecondaryClassroom || /teacher|assistant|para|director/i.test(s.Role || ''));
+}
+async function createAllPlans() {
+    // Never create from a failed read: "no plan" would be a guess, and a new plan supersedes the old one.
+    if (!plansOk) { msg('The saved plans could not be read, so nothing was created. Reload the page first.'); return; }
+    const sy = selectedYear();
+    const open = STAFF.filter(s => !planFor(s.Id, sy));
+    const todo = open.filter(isPlanStaff), left = open.filter(s => !isPlanStaff(s));
+    if (!todo.length) { msg('Everyone who needs a ' + sy + ' plan already has one.'); return; }
+    if (!confirm('Create a ' + sy + ' plan for these ' + todo.length + ' people?\n\n  ' + todo.map(s => s.Name).join('\n  ')
+        + (left.length ? '\n\nNot included (no classroom or teaching role): ' + left.map(s => s.Name).join(', ') : '')
+        + '\n\nEach is drafted from their credential record. Nothing is signed. Anyone who already has a plan is untouched.')) return;
+    const btn = $('btnAll'); btn.disabled = true;
+    const today = new Date().toISOString().split('T')[0];
+    const failed = [];
+    let made = 0;
+    try {
+        for (const s of todo) {
+            msg('Creating plans\u2026 ' + (made + failed.length + 1) + ' of ' + todo.length + ' (' + s.Name + ')');
+            const sug = PDSuggest.suggest(s);
+            const r = await api('/api/dev-plans', { method: 'POST', body: JSON.stringify({
+                staffId: s.Id, schoolYear: sy, planType: 'Annual', planDate: today,
+                location: 'Children of Promise \u2014 Millstadt', supervisorName: '',
+                strengths: '', growthAreas: '', frustrations: '', favoriteAspect: '',
+                initialNotes: '', midYearNotes: '', yearEndNotes: '',
+                needsAssessment: sug.needs.join(' '), programWillProvide: sug.provide.join(' '),
+                reviewDate: PDSuggest.cycleDueDate('End-of-Year', sy)
+            }) });
+            const d = r.status === 200 ? await r.json().catch(() => ({})) : {};
+            if (!d.success) { failed.push(s.Name + ' (plan not saved)'); continue; }
+            // The returned id has been wrong before: re-read and match on person and year.
+            const after = await (await api('/api/dev-plans')).json();
+            const mine = (after.plans || []).filter(p => String(p.StaffId) === String(s.Id) && yearOfPlan(p) === sy)
+                .sort((a, b) => (+b.Id) - (+a.Id));
+            if (!mine.length) { failed.push(s.Name + ' (plan id not found)'); continue; }
+            let n = 0;
+            for (let i = 0; i < sug.goals.length; i++) {
+                const g = sug.goals[i];
+                const gr = await api('/api/dev-goals', { method: 'POST', body: JSON.stringify({
+                    planId: mine[0].Id, goal: g.goal,
+                    pdSupport: g.actionSteps + (g.resources ? ' Support: ' + g.resources + '.' : ''),
+                    measurement: g.evidence + (g.timeline ? ' Timeline: ' + g.timeline + '.' : ''),
+                    midYearReviewDate: PDSuggest.cycleDueDate('Mid-Year', sy),
+                    midYearComments: '', yearEndComments: '', status: 'Open', sortOrder: i
+                }) });
+                if (gr.status === 200) n++;
+            }
+            if (n < sug.goals.length) failed.push(s.Name + ' (' + n + ' of ' + sug.goals.length + ' goals saved)');
+            made++;
+        }
+    } catch (e) { failed.push('stopped: ' + e.message); }
+    await load(current && current.Id);
+    msg('Created ' + made + ' plan(s) for ' + sy + '.' + (failed.length ? ' Problems: ' + failed.join('; ') : ''));
+    btn.disabled = false;
+}
+$('btnAll').addEventListener('click', createAllPlans);
 $('btnAddGoal').addEventListener('click', () => {
     goalRows.push({ goal: '', pdSupport: '', measurement: '',
         midYearReviewDate: PDSuggest.cycleDueDate('Mid-Year', selectedYear()),

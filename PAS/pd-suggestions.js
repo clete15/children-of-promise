@@ -148,15 +148,19 @@
                 why: 'Level 3 is the point at which a credential counts toward Standard 4B.'
             });
         } else if (!isDirector && ece === 0) {
-            needs.push('No Gateways ECE Credential on record.');
-            provide.push('Program will support an initial ECE Credential application, which begins the '
-                + 'credential record even at Level 1.');
+            needs.push('No Gateways ECE Credential on record. ECE Level 1 is the first step: it is a training '
+                + 'course, not an education level, so it can be earned right away.');
+            provide.push('Program will give paid time to complete the ECE Level 1 modules and the core ISBE '
+                + 'modules, and will support the Gateways application.');
             goals.push({
-                goal: 'Obtain an initial Gateways ECE Credential',
-                actionSteps: 'Create or renew Gateways Registry membership, then apply for an ECE Credential.',
+                goal: 'Earn ECE Level 1: complete the ECE Level 1 modules and the core ISBE modules',
+                actionSteps: 'Complete the ECE Level 1 training, either the 16 online modules (about 2 modules '
+                    + 'a week, so roughly 8 weeks) or the 48 clock hour course through the local CCR&R. '
+                    + 'Also complete the core ISBE modules: IELG, ERS and WEEC. Then create or renew the '
+                    + 'Gateways Registry membership and apply for the ECE Credential.',
                 timeline: 'Within 90 days',
-                resources: 'Registry membership; Gateways application support',
-                evidence: 'Gateways report showing an ECE Credential',
+                resources: 'Gateways ECE Level 1 modules (online) or local CCR&R course; Registry membership; Gateways application support',
+                evidence: 'Gateways report showing ECE Level 1; completion certificates for the modules',
                 why: 'No credential on record at all.'
             });
         }

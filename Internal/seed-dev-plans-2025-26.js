@@ -11,7 +11,15 @@
    sections blank, and filling them in would fabricate a review that did not
    happen. That gap is real and the page will show it.                          */
 const https = require('https');
-const auth = 'Basic ' + Buffer.from(':cofpadmin').toString('base64');
+/* The centre password is read from the environment, never from source:
+       $env:COFP_ADMIN_PASSWORD = '...'; node Internal/seed-dev-plans-2025-26.js
+   Simpler: open /pas/individual-pd-plan.html signed in as an admin and use "Create plans for
+   everyone", which drafts a plan from each person's credential record with no password. */
+if (!process.env.COFP_ADMIN_PASSWORD) {
+    console.log('Set COFP_ADMIN_PASSWORD first (the centre password). Nothing was changed.');
+    process.exit(1);
+}
+const auth = 'Basic ' + Buffer.from(':' + process.env.COFP_ADMIN_PASSWORD).toString('base64');
 const HOST = 'childrenofpromisedaycare.com';
 const SCHOOL_YEAR = '2025-2026';
 const PLAN_DATE = '2025-09-08';   // start of the 2025-26 program year

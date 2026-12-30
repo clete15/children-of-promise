@@ -11203,7 +11203,7 @@ ELSE
            them independently would either leak a colleague's goals or orphan the
            person's own. Superseded versions of their own plan are kept: the dated
            history is what PI9 asks for, and it is their history. */
-        if (!actor.director) {
+        if (!actor.director && !actor.admin) {
             const mine = parseInt(actor.staffId, 10);
             const myPlans = plans.filter(p => parseInt(p.StaffId, 10) === mine);
             const myPlanIds = new Set(myPlans.map(p => String(p.Id)));
@@ -11262,7 +11262,7 @@ ELSE
         if (!actor) return;
         const id = parseInt(url.split('/')[3]);
         if (!id) return sendJSON(res, 400, { error: 'Plan id required' });
-        if (!actor.director) {
+        if (!actor.director && !actor.admin) {
             const owner = devPlanStaffId(id);
             if (!owner.ok) return sendJSON(res, 500, { error: owner.error });
             if (!actorMayTouch(actor, owner.staffId)) {
@@ -11294,7 +11294,7 @@ ELSE
                goal is reached through the goal, adding a new one through the plan it
                is being added to. Missing the second would leave a staff member able
                to append goals to a colleague's plan. */
-            if (!actor.director) {
+            if (!actor.director && !actor.admin) {
                 const owner = id ? devGoalStaffId(id) : devPlanStaffId(d.planId);
                 if (!owner.ok) return sendJSON(res, 500, { error: owner.error });
                 if (!actorMayTouch(actor, owner.staffId)) {
@@ -11332,7 +11332,7 @@ ELSE
         if (!actor) return;
         const id = parseInt(url.split('/')[3]);
         if (!id) return sendJSON(res, 400, { error: 'Goal id required' });
-        if (!actor.director) {
+        if (!actor.director && !actor.admin) {
             const owner = devGoalStaffId(id);
             if (!owner.ok) return sendJSON(res, 500, { error: owner.error });
             if (!actorMayTouch(actor, owner.staffId)) {
