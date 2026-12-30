@@ -91,6 +91,9 @@
         .student-nav-arrow:hover:not(:disabled) { background:var(--primary-dark, #1d4ed8);transform:translateY(-1px); }
         .student-nav-arrow:disabled { background:var(--sp-border);color:var(--sp-quiet);cursor:not-allowed; }
         #viewStudentName { font-size:1rem;font-weight:800;color:var(--text); }
+        .em-student-pick { font:inherit;font-size:1rem;font-weight:800;color:var(--text);background:var(--sp-surface-2);
+            border:1px solid var(--sp-border);border-radius:8px;padding:4px 10px;max-width:280px;cursor:pointer;text-align:center; }
+        .em-student-pick:hover { border-color:var(--sp-accent); }
         #viewRecordCounter { font-size:0.72rem;color:var(--text-muted);margin-top:2px; }
 
         /* Read-only Benefits & Eligibility summary values, styled to match the input
@@ -702,7 +705,13 @@ function updateRoomNavDisplay() {
     if (!nameEl || !counterEl) return;
     if (filtered.length > 0 && filtered[currentIndex]) {
         const s = filtered[currentIndex];
-        nameEl.textContent = `${s.First_Name} ${s.Last_Name}`;
+        /* The name is a dropdown of everyone in this room, so staff can jump straight to a
+           child instead of stepping with the arrows. The arrows and the "n of N" counter stay. */
+        nameEl.innerHTML = '<select id="emsStudentPick" class="em-student-pick" onchange="pickStudentIndex(this.value)" '
+            + 'aria-label="Choose a student in this room">'
+            + filtered.map((x, i) => '<option value="' + i + '"' + (i === currentIndex ? ' selected' : '') + '>'
+                + escapeHtml((x.First_Name || '') + ' ' + (x.Last_Name || '')) + (isTruthy(x.Active) ? '' : ' (inactive)') + '</option>').join('')
+            + '</select>';
         // Flag inactive records so a withdrawn student is never mistaken for enrolled.
         if (!isTruthy(s.Active)) {
             const badge = document.createElement('span');
@@ -715,6 +724,21 @@ function updateRoomNavDisplay() {
         nameEl.textContent = activeOnly() ? 'No active students' : 'No students';
         counterEl.textContent = '';
     }
+}
+
+// Chosen from the name dropdown: jump to that child in the room on screen.
+function pickStudentIndex(v) {
+    const i = parseInt(v, 10);
+    if (isNewMode || isNaN(i) || i === currentIndex || !filtered[i]) { updateRoomNavDisplay(); return; }
+    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) {
+        updateRoomNavDisplay();      // put the dropdown back on the child still on screen
+        return;
+    }
+    famDirty = false;
+    currentIndex = i;
+    loadRecord(currentIndex);
+    updateNavButtons();
+    updateRoomNavDisplay();
 }
 
 function applyFilter() {
