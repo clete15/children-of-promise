@@ -122,6 +122,7 @@
         .btn-add { background: #7c3aed; }
         .btn-sug { background: #0f766e; }
         .btn-all { background: #b45309; }
+        .btn-pdr { background: #475569; }
         .toolbar button:disabled { background: #94a3b8; cursor: default; }
         .hint { font-size: 8.5pt; color: #94a3b8; font-style: italic; }
         @media print {
@@ -147,6 +148,7 @@
     <button class="btn-sug" id="btnSuggest">Suggest goals</button>
     <button class="btn-all" id="btnAll" style="display:none;" title="Create a plan for every teaching staff member who has none for the selected year, filled in from their credential record">Create plans for everyone</button>
     <button class="btn-print" onclick="window.print()">🖨️ Print</button>
+    <button class="btn-pdr" id="btnPdr" title="Download this person's most recent Gateways PDR on file">⬇ Current PDR</button>
     <span id="msg" class="hint"></span>
     <span id="planStat" class="hint" style="flex:1 1 100%;"></span>
     <div style="flex:1 1 100%;font-size:8.5pt;color:#94a3b8;">
@@ -262,6 +264,12 @@
 </div>
 
 <script src="pd-suggestions.js"></script>
+<script>
+/* silver-trainings.js (the ONE list of ExceleRate Silver trainings, shared with the staff portal
+   and the "What is left for Silver" page) expects a page-level credLevel(). Same rule as PDSuggest. */
+function credLevel(s, kind) { return PDSuggest.credLevel(s, kind); }
+</script>
+<script src="/staff/silver-trainings.js"></script>
 <script src="/staff/auth.js"></script>
 <script src="/staff/sign-pad.js"></script>
 <script>
@@ -574,6 +582,10 @@ async function load(selectId) {
     const [sRes, pRes] = await Promise.all([api('/api/staff'),
         api('/api/dev-plans').catch(e => { planErr = e.message || 'network error'; return null; })]);
     STAFF = await sRes.json();
+    /* People who never get a development plan are left out of the picker entirely
+       (Dec 2026): Clete runs the software and is not direct-service staff. */
+    const NOT_IN_PICKER = ['Clete Holliday'];
+    if (Array.isArray(STAFF)) STAFF = STAFF.filter(s => NOT_IN_PICKER.indexOf(String(s.Name || '').trim()) === -1);
     plansOk = false;
     if (pRes) {
         const d = await pRes.json().catch(() => ({}));
@@ -621,9 +633,165 @@ $('btnSave').addEventListener('click', save);
    already has a plan for the year is skipped, so pressing it twice changes nothing. Only
    teaching staff are included: someone with no classroom and no teaching or director role
    (an owner or administrator) is left out and listed in the confirmation. */
+/* People who do not get a plan yet, by the director's decision (Dec 2026). Their names stay
+   in the staff picker; only the bulk "Create plans for everyone" leaves them out. */
+const NO_PLAN_YET = ['Sara Holliday', 'Jeremy Holliday', 'Pamela Holliday'];
 function isPlanStaff(s) {
+    if (NO_PLAN_YET.indexOf(String(s.Name || '').trim()) !== -1) return false;
     return !!(s.Classroom || s.SecondaryClassroom || /teacher|assistant|para|director/i.test(s.Role || ''));
 }
+/* ── Drafting the year's plans from what was discussed and what has been done ──────────
+   The 2026-27 goals were set in the planning conversations on 09-01 (the start of the
+   program year) and cover ECE / Gateways credentials and the ExceleRate Silver trainings.
+   A draft is built per person from records, never invented:
+     - goals       the credential next steps (PDSuggest) plus the Silver trainings that were
+                   NOT yet on the person's Gateways PDR before 09-01;
+     - mid-year    for each goal, what the PDR shows was completed between 09-01 and today,
+                   with the date and title as Gateways recorded them, and what is still open;
+     - self-assessment, supervisor and location carried from the person's 2025-26 plan.
+   Nothing is signed: the staff member and the director sign the initial and mid-year
+   sections on the pad. A PDR that cannot be read is said so on the plan, never treated as
+   "nothing completed". */
+function planYearStart(sy) { return String(sy).split('-')[0] + '-09-01'; }
+function prevYearOf(sy) { const y = parseInt(String(sy).split('-')[0], 10); return (y - 1) + '-' + y; }
+function usDate(iso) { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[2] + '/' + m[3] + '/' + m[1] : String(iso || ''); }
+
+async function readPdr(staffId) {
+    try {
+        const r = await api('/api/staff-pdr-trainings?staffId=' + encodeURIComponent(staffId));
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.error) return { ok: false, error: d.error || ('HTTP ' + r.status) };
+        return { ok: true, found: !!d.found, reason: d.reason || '', rel: d.rel || '', file: d.file || '',
+                 printed: d.printed || '', trainings: Array.isArray(d.trainings) ? d.trainings : [],
+                 credentials: Array.isArray(d.credentials) ? d.credentials : null };
+    } catch (e) { return { ok: false, error: e.message }; }
+}
+
+// The ECE Level 1 training shows on a PDR as its modules or the CCR&R course.
+const ECE1_RE = /(ece|early childhood).{0,40}(level\s*1|credential).{0,40}(module|training)|level\s*1\s*module|gateways\s+ece\s+level\s*1/i;
+
+function buildDraft(s, sy, pdr) {
+    const start = planYearStart(sy);
+    const today = new Date().toISOString().split('T')[0];
+    const last = planFor(s.Id, prevYearOf(sy));
+    const pdrOk = pdr && pdr.ok && pdr.found;
+    const tr = pdrOk ? pdr.trainings.filter(t => t && t.date) : [];
+    const before = tr.filter(t => t.date < start);
+    const since = tr.filter(t => t.date >= start && t.date <= today).sort((a, b) => a.date.localeCompare(b.date));
+    const line = t => '\u2022 ' + t.title + ' \u2014 ' + usDate(t.date) + (t.hours ? ' (' + t.hours + ' hrs)' : '');
+    const pdrNote = pdrOk ? 'Source: Gateways PDR ' + (pdr.printed ? 'printed ' + pdr.printed : pdr.file) + '.'
+        : pdr && pdr.ok ? 'No Gateways PDR on file, so completions could not be checked. Add the PDR, then review this section.'
+        : 'The Gateways PDR could not be read (' + ((pdr && pdr.error) || 'unknown') + '), so completions were not checked. This does not mean nothing was done.';
+    const goals = [];
+    const done = [], open = [];
+
+    /* The person as they stood on 09-01: the goals set then are what they were working toward,
+       so credentials awarded AFTER 09-01 must not be counted as already held. The PDR lists each
+       Gateways credential with its award date; keep only those awarded before the plan start.
+       A CDA or anything else the office recorded is kept. With no readable PDR the record as it
+       is today is used, and the plan says so. */
+    const creds = pdrOk && Array.isArray(pdr.credentials) ? pdr.credentials : null;
+    const credSince = creds ? creds.filter(c => c.awarded >= start && c.awarded <= today) : [];
+    let asOf = s, asOfNote = '';
+    if (creds && creds.length) {
+        const held = creds.filter(c => c.awarded < start && c.type !== 'cda');
+        const best = {};
+        held.forEach(c => { if (!best[c.type] || c.level > best[c.type]) best[c.type] = c.level; });
+        const other = String(s.EceCredentials || '').split(/\s*,\s*/).filter(x => x
+            && !/\b(ECE|IT|ITC|Infant\s*\/?\s*Toddler|Director)\b.*Level/i.test(x));
+        const list = [best.ece ? 'ECE Level ' + best.ece : '', best.it ? 'IT Level ' + best.it : '',
+            best.dir ? 'Director Level ' + ['', 'I', 'II', 'III'][best.dir] : ''].filter(Boolean).concat(other);
+        asOf = Object.assign({}, s, { EceCredentials: list.join(', '), Gateways: '' });
+    } else {
+        asOfNote = ' Credential award dates were not read from a PDR, so the goals reflect the credential record as it is now; check them against what was discussed on 09/01.';
+    }
+    const credMid = kind => {
+        const got = credSince.filter(c => c.type === kind);
+        return got.length ? 'Achieved since 09/01: awarded ' + got.map(c => c.label + ' on ' + usDate(c.awarded)).join('; ') + ' (Gateways PDR).' : '';
+    };
+
+    // 1. Credential next steps, from the credential record as it stood on 09-01.
+    const sug = PDSuggest.suggest(asOf);
+    sug.goals.forEach(g => {
+        let mid = '';
+        if (/ECE Level 1|initial Gateways ECE/i.test(g.goal)) {
+            const hits = since.filter(t => ECE1_RE.test(t.title));
+            const award = credMid('ece');
+            mid = [award, hits.length ? 'ECE Level 1 modules on the Gateways PDR since 09/01:\n' + hits.map(line).join('\n') : ''].filter(Boolean).join('\n')
+                || (pdrOk ? 'ECE Level 1 not yet awarded, and no Level 1 modules on the PDR since 09/01.' : '');
+            (award || hits.length ? done : open).push('ECE Level 1');
+        } else if (/ECE Credential Level/i.test(g.goal)) {
+            mid = credMid('ece') || (pdrOk ? 'Not yet awarded.' : '');
+            (credMid('ece') ? done : open).push('ECE credential level');
+        } else if (/Infant\/Toddler Credential/i.test(g.goal)) {
+            mid = credMid('it') || (pdrOk ? 'Not yet awarded.' : '');
+            (credMid('it') ? done : open).push('Infant/Toddler credential');
+        } else if (/Director Credential/i.test(g.goal)) {
+            mid = credMid('dir') || (pdrOk ? 'Not yet awarded.' : '');
+            (credMid('dir') ? done : open).push('Director credential');
+        }
+        goals.push({ goal: g.goal,
+            pdSupport: g.actionSteps + (g.resources ? ' Support: ' + g.resources + '.' : ''),
+            measurement: g.evidence + (g.timeline ? ' Timeline: ' + g.timeline + '.' : ''),
+            midYearComments: mid });
+    });
+
+    // 2. ExceleRate Silver trainings not yet held on 09-01.
+    if (typeof SILVER_TRAININGS !== 'undefined') {
+        const admin = isSilverSiteAdmin(s);
+        const cover = silverCredentialCover(asOf);   // a credential held on 09-01 meets some trainings
+        const need = SILVER_TRAININGS.filter(t => t.who === 'all' || (admin && t.who === 'admin'))
+            .filter(t => !(cover && SILVER_CRED_MEETS.indexOf(t.key) >= 0))
+            .filter(t => !before.some(x => t.re.test(x.title)));
+        if (need.length) {
+            const got = [], still = [];
+            need.forEach(t => {
+                const hit = since.filter(x => t.re.test(x.title))[0];
+                if (hit) got.push(t.name + ': ' + hit.title + ' \u2014 ' + usDate(hit.date));
+                else still.push(t.name);
+            });
+            got.length && done.push(got.length + ' Silver training(s)');
+            still.length && open.push(still.length + ' Silver training(s)');
+            goals.push({
+                goal: 'Complete the ExceleRate Silver trainings: ' + need.map(t => t.name).join('; '),
+                pdSupport: 'Gateways-approved trainings that count: ' + need.map(t => t.name + ' \u2014 ' + t.accepts).join(' | ')
+                    + '. Paid time and registration fees supported by the program.',
+                measurement: 'Each training listed on the Gateways PDR (Sections 3\u20135). Timeline: by the end of the program year.',
+                midYearComments: pdrOk
+                    ? (got.length ? 'Completed since 09/01 (on the Gateways PDR):\n\u2022 ' + got.join('\n\u2022 ') : 'None of these on the PDR since 09/01 yet.')
+                      + (still.length ? '\nStill to complete: ' + still.join('; ') + '.' : '\nAll complete.')
+                    : ''
+            });
+        }
+    }
+    goals.forEach(g => { g.midYearReviewDate = PDSuggest.cycleDueDate('Mid-Year', sy); g.yearEndComments = ''; });
+
+    const midNotes = (since.length
+        ? 'Since the 09/01 planning meeting: ' + (done.length ? 'completed ' + done.join(', ') : 'no listed goal completed yet')
+          + (open.length ? '; still open: ' + open.join(', ') : '') + '. All Registry-verified training since 09/01:\n' + since.map(line).join('\n')
+        : (pdrOk ? 'No Registry-verified training on the PDR since 09/01.' : ''))
+        + (credSince.length ? '\nGateways credentials awarded since 09/01: ' + credSince.map(c => c.label + ' (' + usDate(c.awarded) + ')').join('; ') + '.' : '')
+        + (midNotesSep(since) + pdrNote + asOfNote);
+    return {
+        plan: {
+            staffId: s.Id, schoolYear: sy, planType: 'Annual', planDate: start,
+            location: (last && last.Location) || 'Children of Promise \u2014 Millstadt',
+            supervisorName: (last && last.SupervisorName) || '',
+            strengths: (last && last.Strengths) || '', growthAreas: (last && last.GrowthAreas) || '',
+            frustrations: (last && last.Frustrations) || '', favoriteAspect: (last && last.FavoriteAspect) || '',
+            initialDate: start,
+            initialNotes: 'Goals agreed with ' + s.Name + ' at the planning meeting on ' + usDate(start)
+                + ': ECE and Gateways credentials, and the ExceleRate Silver trainings. Written up ' + usDate(today) + '.',
+            midYearNotes: midNotes, yearEndNotes: '',
+            // The needs assessment is as of 09-01 too: it is what the goals answered.
+            needsAssessment: sug.needs.join(' '), programWillProvide: sug.provide.join(' '),
+            reviewDate: PDSuggest.cycleDueDate('End-of-Year', sy)
+        },
+        goals: goals, carried: !!last
+    };
+}
+function midNotesSep(since) { return since.length ? '\n' : ''; }
+
 async function createAllPlans() {
     // Never create from a failed read: "no plan" would be a guess, and a new plan supersedes the old one.
     if (!plansOk) { msg('The saved plans could not be read, so nothing was created. Reload the page first.'); return; }
@@ -631,25 +799,22 @@ async function createAllPlans() {
     const open = STAFF.filter(s => !planFor(s.Id, sy));
     const todo = open.filter(isPlanStaff), left = open.filter(s => !isPlanStaff(s));
     if (!todo.length) { msg('Everyone who needs a ' + sy + ' plan already has one.'); return; }
+    const withLast = todo.filter(s => planFor(s.Id, prevYearOf(sy))).map(s => s.Name);
     if (!confirm('Create a ' + sy + ' plan for these ' + todo.length + ' people?\n\n  ' + todo.map(s => s.Name).join('\n  ')
-        + (left.length ? '\n\nNot included (no classroom or teaching role): ' + left.map(s => s.Name).join(', ') : '')
-        + '\n\nEach is drafted from their credential record. Nothing is signed. Anyone who already has a plan is untouched.')) return;
+        + (left.length ? '\n\nNot included: ' + left.map(s => s.Name).join(', ') : '')
+        + '\n\nEach plan is dated ' + usDate(planYearStart(sy)) + ' (the planning meeting). Goals come from the credential record and the '
+        + 'Silver trainings not yet on the PDR at that date; the mid-year section lists what the PDR shows was completed since.'
+        + (withLast.length ? '\nSelf-assessment and supervisor carried from ' + prevYearOf(sy) + ' for: ' + withLast.join(', ') + '.' : '')
+        + '\n\nNothing is signed. Anyone who already has a plan is untouched.')) return;
     const btn = $('btnAll'); btn.disabled = true;
-    const today = new Date().toISOString().split('T')[0];
     const failed = [];
     let made = 0;
     try {
         for (const s of todo) {
-            msg('Creating plans\u2026 ' + (made + failed.length + 1) + ' of ' + todo.length + ' (' + s.Name + ')');
-            const sug = PDSuggest.suggest(s);
-            const r = await api('/api/dev-plans', { method: 'POST', body: JSON.stringify({
-                staffId: s.Id, schoolYear: sy, planType: 'Annual', planDate: today,
-                location: 'Children of Promise \u2014 Millstadt', supervisorName: '',
-                strengths: '', growthAreas: '', frustrations: '', favoriteAspect: '',
-                initialNotes: '', midYearNotes: '', yearEndNotes: '',
-                needsAssessment: sug.needs.join(' '), programWillProvide: sug.provide.join(' '),
-                reviewDate: PDSuggest.cycleDueDate('End-of-Year', sy)
-            }) });
+            msg('Reading PDR and creating plans\u2026 ' + (made + failed.length + 1) + ' of ' + todo.length + ' (' + s.Name + ')');
+            const pdr = await readPdr(s.Id);
+            const draft = buildDraft(s, sy, pdr);
+            const r = await api('/api/dev-plans', { method: 'POST', body: JSON.stringify(draft.plan) });
             const d = r.status === 200 ? await r.json().catch(() => ({})) : {};
             if (!d.success) { failed.push(s.Name + ' (plan not saved)'); continue; }
             // The returned id has been wrong before: re-read and match on person and year.
@@ -658,25 +823,46 @@ async function createAllPlans() {
                 .sort((a, b) => (+b.Id) - (+a.Id));
             if (!mine.length) { failed.push(s.Name + ' (plan id not found)'); continue; }
             let n = 0;
-            for (let i = 0; i < sug.goals.length; i++) {
-                const g = sug.goals[i];
+            for (let i = 0; i < draft.goals.length; i++) {
+                const g = draft.goals[i];
                 const gr = await api('/api/dev-goals', { method: 'POST', body: JSON.stringify({
-                    planId: mine[0].Id, goal: g.goal,
-                    pdSupport: g.actionSteps + (g.resources ? ' Support: ' + g.resources + '.' : ''),
-                    measurement: g.evidence + (g.timeline ? ' Timeline: ' + g.timeline + '.' : ''),
-                    midYearReviewDate: PDSuggest.cycleDueDate('Mid-Year', sy),
-                    midYearComments: '', yearEndComments: '', status: 'Open', sortOrder: i
+                    planId: mine[0].Id, goal: g.goal, pdSupport: g.pdSupport, measurement: g.measurement,
+                    midYearReviewDate: g.midYearReviewDate, midYearComments: g.midYearComments,
+                    yearEndComments: '', status: 'Open', sortOrder: i
                 }) });
                 if (gr.status === 200) n++;
             }
-            if (n < sug.goals.length) failed.push(s.Name + ' (' + n + ' of ' + sug.goals.length + ' goals saved)');
+            if (n < draft.goals.length) failed.push(s.Name + ' (' + n + ' of ' + draft.goals.length + ' goals saved)');
+            if (!(pdr.ok && pdr.found)) failed.push(s.Name + ' (PDR: ' + (pdr.ok ? 'none on file' : pdr.error) + ')');
             made++;
         }
     } catch (e) { failed.push('stopped: ' + e.message); }
     await load(current && current.Id);
-    msg('Created ' + made + ' plan(s) for ' + sy + '.' + (failed.length ? ' Problems: ' + failed.join('; ') : ''));
+    msg('Created ' + made + ' plan(s) for ' + sy + '.' + (failed.length ? ' Check: ' + failed.join('; ') : ''));
     btn.disabled = false;
 }
+
+// Download the person's newest Gateways PDR (the same file the Silver checklist reads).
+async function downloadPdr() {
+    if (!current) return;
+    const btn = $('btnPdr'); btn.disabled = true;
+    try {
+        const p = await readPdr(current.Id);
+        if (!p.ok) throw new Error(p.error);
+        if (!p.found || !p.rel) { msg(current.Name + ': ' + (p.reason || 'no PDR on file') + '.'); return; }
+        const r = await api('/api/staff-file-download?path=' + encodeURIComponent(p.rel));
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const url = URL.createObjectURL(await r.blob());
+        const a = document.createElement('a');
+        a.href = url; a.download = p.file || (current.Name + ' PDR.pdf');
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        msg('Downloaded ' + (p.file || 'the PDR') + (p.printed ? ' (printed ' + p.printed + ')' : '') + '.');
+    } catch (e) { msg('Could not download the PDR: ' + e.message); }
+    finally { btn.disabled = false; }
+}
+$('btnPdr').addEventListener('click', downloadPdr);
+
 $('btnAll').addEventListener('click', createAllPlans);
 $('btnAddGoal').addEventListener('click', () => {
     goalRows.push({ goal: '', pdSupport: '', measurement: '',

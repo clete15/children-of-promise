@@ -4026,6 +4026,31 @@ const PDR_CONTENT_AREAS = [
     { code: 'PPD', name: 'Personal and Professional Development' }
 ];
 
+/* The Gateways credentials on a PDR, with the date each was awarded. Section One prints
+     "Current Valid Professional Credentials and Certifications"
+     "ECE Credential - Level 5   1/25/2022   12/31/2027 Department of Human Services"
+   one per line (the type, then the date awarded, then the date it expires). Returns
+   [{ type:'ece'|'it'|'dir'|'cda', level:Number, label, awarded:'YYYY-MM-DD' }]. Used to say
+   what someone held on a given date (a development plan's start), not only today. */
+function pdrCredentials(text) {
+    const out = [];
+    const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
+    const iso = (m, d, y) => y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+    String(text || '').split(/\r?\n/).forEach(raw => {
+        const l = raw.replace(/\s+/g, ' ').trim();
+        let m = l.match(/^(ECE|Infant\s*\/?\s*Toddler|Illinois Director)\s+Credential\s*-?\s*Level\s+(VI|IV|V|I{1,3}|\d)\b\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i);
+        if (m) {
+            const type = /^ece/i.test(m[1]) ? 'ece' : /director/i.test(m[1]) ? 'dir' : 'it';
+            const level = /^\d$/.test(m[2]) ? +m[2] : (ROMAN[m[2].toUpperCase()] || 0);
+            out.push({ type, level, label: m[1].replace(/\s+/g, ' ') + ' Credential Level ' + m[2], awarded: iso(m[3], m[4], m[5]) });
+            return;
+        }
+        m = l.match(/^(?:Child Development Associate|CDA)\b[^0-9]*?(\d{1,2})\/(\d{1,2})\/(\d{4})/i);
+        if (m) out.push({ type: 'cda', level: 0, label: 'CDA', awarded: iso(m[1], m[2], m[3]) });
+    });
+    return out;
+}
+
 function parsePdr(text) {
     const lines = String(text || '').split(/\r?\n/);
     const out = {
@@ -11439,11 +11464,14 @@ ELSE
         if (!chosen) return sendJSON(res, 500, { error: 'Could not read a PDR for this person' + (lastErr ? ': ' + lastErr : '.') });
         const printed = (String(ex.text).match(/Printed\s+(\d{1,2}\/\d{1,2}\/\d{4})/i) || [])[1] || '';
         return sendJSON(res, 200, {
-            found: true, file: path.basename(chosen.rel), printed: printed,
+            // rel: so a page can download this exact PDR through /api/staff-file-download.
+            found: true, file: path.basename(chosen.rel), rel: chosen.rel, printed: printed,
             confirmed: chosen.status === 'Confirmed', linked: chosen.status !== 'Unlinked',
             // This calendar year's verified training hours (Sections 3-5), for ExceleRate 4C.
             pdHoursThisYear: pdr.pdHoursThisYear, pdYear: new Date().getFullYear(),
-            trainings: pdr.trainings.map(t => ({ date: t.date, title: t.title, hours: t.hours }))
+            trainings: pdr.trainings.map(t => ({ date: t.date, title: t.title, hours: t.hours })),
+            // Gateways credentials with their award dates (Section One).
+            credentials: pdrCredentials(ex.text)
         });
     }
 
