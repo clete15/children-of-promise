@@ -3205,7 +3205,26 @@ function renderRoster() {
             // Administrative tab), like Weighted Eligibility. Read-only here: a green
             // "on file" pill when the form exists, plain otherwise. No editable
             // checkbox or [form] link — editing moved off the roster.
-            if (f === 'TransitionPlan' || f === 'Referral') {
+            /* The Referral is also opened and edited from here (Dec 2026): on file, the green pill
+               opens the form to edit it, with a [pdf] link to the saved copy; not on file, "Start"
+               opens it blank. Same form and same saved record as PI10's and PI7's Referral cell. */
+            if (f === 'Referral') {
+                const refDone = ChildForms.state(s.Id, f, !!(trackingData[s.Id] || {})[f]) === 'form';
+                const call = 'openDocForm(\'referral\',' + s.Id + ')';
+                let cell;
+                if (refDone) {
+                    const file = childFormFileRel(s, f);
+                    cell = '<a class="cf-pill" href="#" title="Referral is on file. Click to open and edit the form." '
+                        + 'onclick="event.preventDefault();' + call + '">\u2713 on file</a>'
+                        + (file ? ' <a href="#" style="' + LINK_STYLE + '" title="Open the saved PDF" onclick="event.preventDefault();openDoc(\''
+                            + escapeHtml(file.rel).replace(/'/g, "\\'") + '\',\'' + escapeHtml(file.name).replace(/'/g, "\\'") + '\',true)">[pdf]</a>' : '');
+                } else {
+                    cell = '<a class="cf-pill cf-pill-clear" href="#" title="No referral on file yet. Click to fill out the Referral form." '
+                        + 'onclick="event.preventDefault();' + call + '">Start</a>';
+                }
+                return '<td class="' + ('cf-doc' + divide).trim() + '">' + cell + '</td>';
+            }
+            if (f === 'TransitionPlan') {
                 const done = ChildForms.state(s.Id, f,
                     !!(trackingData[s.Id] || {})[f]) === 'form';
                 const label = f === 'TransitionPlan' ? 'Transition plan' : 'Referral';
