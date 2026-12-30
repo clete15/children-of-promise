@@ -365,7 +365,11 @@ module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDa
             put('Parent2Employer', g2.Employer); put('Parent2WorkPhone', g2.WorkPhone); put('Parent2Language', g2.Language);
         }
         if (f.household) { put('Address', f.household.Address); put('City', f.household.City); put('State', f.household.State); put('Zip', f.household.Zip); }
-        if (f.risk) RISK_COLS.forEach(c => put(c, f.risk[c]));
+        /* The family's risk answers (ChildRiskFactors) are deliberately NOT laid over the
+           application here (Dec 2026). The weighted eligibility form and score, and the
+           Parent Interview prefill, take those answers from the pre-enrollment application
+           (then the enrollment row, then the interview). The record is no longer edited
+           anywhere in the app, so it must not be able to override the application. */
         return out;
     }
     function intakeFor(studentId) {

@@ -36,6 +36,33 @@
             border:none;border-bottom:1px solid var(--sp-border);cursor:pointer;background:transparent; }
         .em-search-results button:last-child { border-bottom:none; }
         .em-search-results button:hover, .em-search-results button.hl { background:var(--sp-accent-soft); }
+        /* "Recently enrolled" link under the search box, and its popup list. */
+        .em-recent-link { width:180px;flex-shrink:0;box-sizing:border-box;text-align:left;padding:8px 12px;
+            font:inherit;font-size:0.76rem;font-weight:700;color:var(--sp-accent);cursor:pointer;
+            background:var(--sp-surface-2);border:1px solid var(--sp-border);border-top:1px solid var(--sp-border);
+            border-bottom:none;border-right:none; }
+        .em-recent-link:hover { background:var(--sp-accent-soft); }
+        .em-recent-overlay { display:none;position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:1000;
+            align-items:center;justify-content:center; }
+        .em-recent-overlay.open { display:flex; }
+        .em-recent-modal { background:var(--sp-surface);color:var(--sp-text);border:1px solid var(--sp-border);
+            border-radius:12px;width:94%;max-width:520px;max-height:82vh;display:flex;flex-direction:column;
+            box-shadow:0 10px 40px rgba(0,0,0,0.4); }
+        .em-recent-head { display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--sp-border); }
+        .em-recent-head h3 { margin:0;font-size:1rem;flex:1; }
+        .em-recent-head select { font:inherit;font-size:0.78rem;padding:4px 6px;border-radius:6px;
+            background:var(--sp-surface-2);color:var(--sp-text);border:1px solid var(--sp-border); }
+        .em-recent-x { background:none;border:none;color:var(--sp-muted);font-size:1.4rem;cursor:pointer;line-height:1; }
+        .em-recent-body { overflow-y:auto;padding:6px 0; }
+        .em-recent-group { padding:8px 18px 4px;font-size:0.66rem;font-weight:800;letter-spacing:0.06em;
+            text-transform:uppercase;color:var(--sp-muted); }
+        .em-recent-row { display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 18px;
+            border:none;border-bottom:1px solid var(--sp-border);background:transparent;color:inherit;cursor:pointer;font:inherit; }
+        .em-recent-row:hover { background:var(--sp-accent-soft); }
+        .em-recent-row .n { font-size:0.84rem;font-weight:700;flex:1; }
+        .em-recent-row .m { font-size:0.7rem;color:var(--sp-muted);display:block;font-weight:400; }
+        .em-recent-row .d { font-size:0.72rem;color:var(--sp-muted);text-align:right;white-space:nowrap; }
+        .em-recent-empty { padding:18px;font-size:0.8rem;color:var(--sp-muted); }
         .em-search-name { font-size:0.8rem;font-weight:700;color:var(--sp-text); }
         .em-search-meta { font-size:0.68rem;color:var(--sp-muted);margin-top:1px; }
         .em-search-empty { padding:10px 12px;font-size:0.75rem;color:var(--sp-muted); }
@@ -90,11 +117,7 @@
         .fam-link select { max-width:340px;font-size:0.76rem; }
         .fam-status { font-size:0.72rem;font-weight:600;margin-top:6px;min-height:1em; }
         .fam-status.warn { color:var(--sp-warn-fg,#92400e); } .fam-status.err { color:var(--sp-bad-fg,#b91c1c); } .fam-status.ok { color:var(--sp-good-fg,#166534); }
-        .risk-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 16px; }
-        .risk-q { display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:0.74rem;color:var(--sp-text);
-            padding:4px 0;border-bottom:1px solid var(--sp-border); }
-        .risk-q select { width:auto;min-width:118px;font-size:0.74rem;padding:3px 6px; }
-        .risk-q.yes span { font-weight:700; }
+
         /* Set up family records (one-time backfill review) */
         .fb-overlay { display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;align-items:center;justify-content:center; }
         .fb-overlay.open { display:flex; }
@@ -177,6 +200,22 @@
     </nav>
 </div>
 
+<div class="em-recent-overlay" id="emRecentOverlay" onclick="if(event.target===this)closeRecent()">
+    <div class="em-recent-modal" role="dialog" aria-label="Recently enrolled">
+        <div class="em-recent-head">
+            <h3>Recently enrolled</h3>
+            <select id="emRecentDays" onchange="renderRecent()" aria-label="How far back">
+                <option value="30">Last 30 days</option>
+                <option value="60" selected>Last 60 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="180">Last 6 months</option>
+            </select>
+            <button type="button" class="em-recent-x" onclick="closeRecent()" aria-label="Close">&times;</button>
+        </div>
+        <div class="em-recent-body" id="emRecentBody"></div>
+    </div>
+</div>
+
 <div class="em-layout">
     <div class="em-wrapper">
         <div class="em-sidebar-wrap">
@@ -186,6 +225,8 @@
                     onkeydown="onSearchKeydown(event)">
                 <div class="em-search-results" id="emsSearchResults"></div>
             </div>
+            <button type="button" class="em-recent-link" onclick="openRecent()"
+                title="Children who started recently, newest first">&#9733; Recently enrolled</button>
             <div class="em-sidebar" id="viewSidebar"></div>
         </div>
 
@@ -278,15 +319,10 @@
                         <div class="fam-status" id="famStatus" aria-live="polite"></div>
                     </div>
 
-                    <!-- Application & priority. The family's own answers to the weighted-eligibility
-                         questions (ChildRiskFactors), copied from the pre-enrollment application and
-                         confirmed or corrected here. They prefill the Parent Interview and feed the
-                         weighted score. -->
-                    <div class="card" id="riskCard" style="grid-column: 1 / -1;">
-                        <div class="card-title">Application &amp; Priority Answers</div>
-                        <div class="fam-note" id="riskMeta"></div>
-                        <div class="risk-grid" id="riskGrid"></div>
-                    </div>
+                    <!-- The "Application & Priority Answers" card was removed here (Dec 2026). Those
+                         answers come from the family's pre-enrollment application (the Weighted
+                         Eligibility form and score read it) and are confirmed on the Parent Interview.
+                         This form no longer holds a third copy. -->
 
                     <!-- Enrollment -->
                     <div class="card">
@@ -544,7 +580,17 @@ function closeSearchResults() {
 function pickSearchResult(i) {
     const s = searchMatches[i];
     if (!s) return;
-    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;
+    if (!gotoStudent(s)) return;
+    const input = document.getElementById('emsSearch');
+    input.value = '';
+    closeSearchResults();
+    searchMatches = [];
+}
+
+/* Jumps to one child's record. Shared by the name search and "Recently enrolled".
+   Returns false when the user backed out of discarding unsaved family edits. */
+function gotoStudent(s) {
+    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return false;
     famDirty = false;
     activeRoom = s.RoomNumber;
     activeRoomIndex = Math.max(0, roomList.indexOf(activeRoom));
@@ -554,11 +600,56 @@ function pickSearchResult(i) {
     if (!isNewMode) loadRecord(currentIndex);
     updateNavButtons();
     updateRoomNavDisplay();
+    return true;
+}
 
-    const input = document.getElementById('emsSearch');
-    input.value = '';
-    closeSearchResults();
-    searchMatches = [];
+// ── RECENTLY ENROLLED ──
+// Active children by start date, newest first: those who have started within the chosen
+// window, then (separately) any whose start date is still ahead.
+let recentList = [];
+function openRecent() {
+    document.getElementById('emRecentOverlay').classList.add('open');
+    renderRecent();
+}
+function closeRecent() {
+    document.getElementById('emRecentOverlay').classList.remove('open');
+}
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeRecent(); });
+
+function renderRecent() {
+    const days = parseInt(document.getElementById('emRecentDays').value, 10) || 60;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const from = new Date(today.getTime() - days * 86400000);
+    const withStart = students
+        .filter(s => isTruthy(s.Active))
+        .map(s => ({ s: s, d: s.Start_Date ? new Date(formatDateInput(s.Start_Date) + 'T00:00:00') : null }))
+        .filter(x => x.d && !isNaN(x.d));
+    const started = withStart.filter(x => x.d >= from && x.d <= today).sort((a, b) => b.d - a.d);
+    const upcoming = withStart.filter(x => x.d > today).sort((a, b) => a.d - b.d);
+    recentList = started.concat(upcoming).map(x => x.s);
+
+    const row = x => {
+        const room = getClassroom(x.s.RoomNumber);
+        const ago = Math.round((today - x.d) / 86400000);
+        const when = ago > 0 ? ago + ' day' + (ago === 1 ? '' : 's') + ' ago' : ago === 0 ? 'today' : 'in ' + (-ago) + ' day' + (ago === -1 ? '' : 's');
+        const idx = recentList.indexOf(x.s);
+        return '<button type="button" class="em-recent-row" onclick="pickRecent(' + idx + ')">'
+            + '<span class="n">' + escapeHtml(x.s.Last_Name) + ', ' + escapeHtml(x.s.First_Name)
+            + '<span class="m">' + escapeHtml(room ? room.Room : 'Unassigned room') + '</span></span>'
+            + '<span class="d">' + escapeHtml(formatDateInput(x.s.Start_Date)) + '<br>' + when + '</span></button>';
+    };
+    let h = '';
+    h += '<div class="em-recent-group">Started in the last ' + days + ' days &middot; ' + started.length + '</div>';
+    h += started.length ? started.map(row).join('') : '<div class="em-recent-empty">No one started in this window.</div>';
+    if (upcoming.length) {
+        h += '<div class="em-recent-group">Starting soon &middot; ' + upcoming.length + '</div>' + upcoming.map(row).join('');
+    }
+    document.getElementById('emRecentBody').innerHTML = h;
+}
+function pickRecent(i) {
+    const s = recentList[i];
+    if (!s) return;
+    if (gotoStudent(s)) closeRecent();
 }
 
 // Clicking away from the search box closes the results, same as any other dropdown.
@@ -1142,14 +1233,14 @@ const FAM_GCOLS = [['FirstName', 'First name'], ['LastName', 'Last name'], ['Rel
     ['Language', 'Language'], ['TranslatorNeeded', 'Translator needed?']];
 let fam = null, famFor = null, famDirty = false, famLoadSeq = 0, famHouseholds = null;
 // The form was filled in from our records (nothing saved yet); Update Student saves it.
-let famSuggested = false, famSuggestedRisk = false;
+let famSuggested = false;
 
 function famStatus(text, cls) {
     const el = document.getElementById('famStatus');
     if (el) { el.textContent = text || ''; el.className = 'fam-status' + (cls ? ' ' + cls : ''); }
 }
 function famEnable(on) {
-    document.querySelectorAll('#famCard input, #famCard select, #famCard button:not(.fam-keep), #riskCard select')
+    document.querySelectorAll('#famCard input, #famCard select, #famCard button:not(.fam-keep)')
         .forEach(el => { if (!el.closest('.fam-title')) el.disabled = !on; });
 }
 function markFamDirty() {
@@ -1158,7 +1249,7 @@ function markFamDirty() {
     famStatus('Unsaved changes. Press Update Student to save them.', 'warn');
 }
 ['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
-    if (e.target && e.target.closest && e.target.closest('#famBody, #riskGrid') && e.target.id !== 'famLinkSel') markFamDirty();
+    if (e.target && e.target.closest && e.target.closest('#famBody') && e.target.id !== 'famLinkSel') markFamDirty();
 }));
 window.addEventListener('beforeunload', e => { if (famDirty) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1167,14 +1258,12 @@ function showFamilyNew() {
     document.getElementById('famNewNote').style.display = '';
     document.getElementById('famBody').style.display = 'none';
     document.getElementById('famShared').textContent = '';
-    document.getElementById('riskMeta').textContent = 'Added once the student is saved.';
-    document.getElementById('riskGrid').innerHTML = '';
     famStatus('');
 }
 
 async function loadFamily(studentId) {
     const seq = ++famLoadSeq;
-    fam = null; famFor = studentId; famDirty = false; famSuggested = false; famSuggestedRisk = false;
+    fam = null; famFor = studentId; famDirty = false; famSuggested = false;
     document.getElementById('famNewNote').style.display = 'none';
     document.getElementById('famBody').style.display = '';
     famStatus('Loading\u2026');
@@ -1194,8 +1283,8 @@ async function loadFamily(studentId) {
         famEnable(true);
         const sg = fam.suggested || {};
         const notes = [];
-        if (famSuggested) notes.push('Filled in from ' + [sg.guardians && !fam.guardians.length ? sg.familySource : '', sg.risk && !fam.risk ? (sg.riskSources || []).join(' and ') : '']
-            .filter(Boolean).join('; answers from ') + '. Not saved yet: check it, then press Update Student to keep it.');
+        if (famSuggested) notes.push('Filled in from ' + (sg.familySource || 'our records')
+            + '. Not saved yet: check it, then press Update Student to keep it.');
         if (sg.familyCheck && !fam.guardians.length) notes.push(sg.familyCheck);
         if (sg.joinHouseholdId && !fam.guardians.length) notes.push('A brother or sister is already here with the same parent. Choose their family below and press \u201cUse that family\u201d instead of saving a second copy.');
         if (fam.suggestError) notes.push('Could not read the application/interview to fill this in: ' + fam.suggestError);
@@ -1205,8 +1294,6 @@ async function loadFamily(studentId) {
         if (seq !== famLoadSeq) return;
         fam = null;
         document.getElementById('famGuardians').innerHTML = '';
-        document.getElementById('riskGrid').innerHTML = '';
-        document.getElementById('riskMeta').textContent = '';
         famStatus('Could not load the family details: ' + e.message + '. Nothing here was changed.', 'err');
     }
 }
@@ -1256,7 +1343,7 @@ function removeGuardian(btn) {
 
 function renderFamily() {
     const sg = fam.suggested || {};
-    famSuggested = false; famSuggestedRisk = false;
+    famSuggested = false;
     // Nothing saved yet: show what our records say, marked as unsaved.
     const useSgFamily = !(fam.guardians || []).length && (sg.guardians || []).length;
     renderGuardians(useSgFamily ? sg.guardians : (fam.guardians || []));
@@ -1275,37 +1362,14 @@ function renderFamily() {
         .map(h => '<option value="' + escapeHtml(h.id) + '">' + escapeHtml((h.guardian || 'No parent named') + ' \u2014 ' + h.children) + '</option>').join('');
     if (useSgFamily && sg.joinHouseholdId) sel.value = String(sg.joinHouseholdId);
 
-    // Application & priority answers
-    const meta = fam.riskMeta;
-    const useSgRisk = !fam.risk && sg.risk;
-    if (useSgRisk) { famSuggested = true; famSuggestedRisk = true; }
-    const SRC = { application: 'From the family\u2019s pre-enrollment application', records: 'From our records (the application, enrollment record and Parent Interview)', staff: 'Entered by staff' };
-    document.getElementById('riskMeta').textContent = meta
-        ? (SRC[meta.source] || 'Saved') + (meta.source === 'application' && meta.appliedAt ? ' of ' + meta.appliedAt : '') + '.'
-          + (meta.updatedBy ? ' Last changed by ' + meta.updatedBy + (meta.updatedAt ? ' on ' + meta.updatedAt : '') + '.' : '')
-          + ' Correct anything the family told us differently.'
-        : useSgRisk
-            ? 'Filled in from ' + (sg.riskSources || []).join(' and ') + ', the same answers the Weighted Eligibility form uses. '
-              + 'Not saved yet: press Update Student to keep them. A dash means our records do not say.'
-            : 'Nothing about these questions is in this child\u2019s application, enrollment record or Parent Interview. Ask the family and fill them in.';
-    const risk = (useSgRisk ? sg.risk : fam.risk) || {};
-    document.getElementById('riskGrid').innerHTML = (fam.questions || []).map(q => {
-        const cur = risk[q.col] || '';
-        const opts = q.options.slice();
-        if (cur && opts.indexOf(cur) === -1) opts.push(cur);      // never lose an unusual stored answer
-        return '<label class="risk-q' + (cur === 'Yes' ? ' yes' : '') + '"><span>' + escapeHtml(q.label) + '</span>'
-            + '<select data-risk="' + escapeHtml(q.col) + '"><option value="">\u2014</option>'
-            + opts.map(o => '<option' + (o === cur ? ' selected' : '') + '>' + escapeHtml(o) + '</option>').join('')
-            + '</select></label>';
-    }).join('');
 }
 
+/* Parents and address only. The application & priority answers are not held or edited here
+   (Dec 2026): they come from the pre-enrollment application and the Parent Interview. */
 function collectFamily() {
     const household = {};
     document.querySelectorAll('#famBody [data-hh]').forEach(inp => { household[inp.getAttribute('data-hh')] = inp.value.trim(); });
-    const risk = {};
-    document.querySelectorAll('#riskGrid [data-risk]').forEach(sel => { risk[sel.getAttribute('data-risk')] = sel.value; });
-    return { household, guardians: readGuardians(), risk };
+    return { household, guardians: readGuardians() };
 }
 
 /* Save the family for the child on screen, if it changed. Returns { ok, skipped, error }. */
@@ -1313,12 +1377,11 @@ async function saveFamilyIfDirty(studentId) {
     if (!famDirty && !famSuggested) return { ok: true, skipped: true };
     if (!fam || String(famFor) !== String(studentId)) return { ok: false, error: 'the family details belong to another child; reopen this child' };
     const body = collectFamily();
-    if (famSuggestedRisk) { body.riskSource = 'records'; body.applicationId = (fam.suggested || {}).applicationId || 0; }
     try {
         const res = await apiFetch('/api/family/' + encodeURIComponent(studentId), { method: 'PUT', body: JSON.stringify(body) });
         const d = await res.json().catch(() => ({}));
         if (!res.ok || !d.success) throw new Error(d.error || ('HTTP ' + res.status));
-        famDirty = false; famSuggested = false; famSuggestedRisk = false;
+        famDirty = false; famSuggested = false;
         famHouseholds = null;            // a new family may have been created; refresh the link list
         return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }

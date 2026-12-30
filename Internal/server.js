@@ -2494,6 +2494,11 @@ const WEIGHTED_CRITERIA_GROUPS = [
 
 /* The total weighted points for a child, summing the points of every criterion whose
    answer resolves to Yes. This is the same value the waiting list ranks by. */
+/* The waiting-list RANK (PreEnrollment.Score) is the application alone: it is set when the
+   family applies, before any Parent Interview exists, and nothing here changes it. A weighted
+   form built or rebuilt for an ENROLLED child reads the application first, then the enrollment
+   row, then the Parent Interview if one has been done, so a child's form is updated from their
+   interview when they have one (decided Dec 2026). */
 function scoreWeightedTotal(intake, enroll, interview) {
     return SEEDED_WEIGHTED_CRITERIA.reduce((sum, c) => {
         let ans = '';
@@ -2553,10 +2558,9 @@ function childRecordsForSeed(studentId) {
         ) matches ORDER BY pri`);
     const intake = (iq.ok && iq.rows.length) ? Object.assign({}, iq.rows[0]) : {};
     // Risk answers staff have confirmed on the family record replace the application's.
-    try {
-        const fam = family.intakeFor(id);
-        family.RISK_COLS.forEach(c => { if (fam[c]) intake[c] = fam[c]; });
-    } catch (e) { console.error('[SEED] family record not read for ' + id + ': ' + e.message); }
+    /* The family record's risk answers do not replace the application's (Dec 2026): the
+       weighted form reads the pre-enrollment application, then the enrollment row, then the
+       Parent Interview, and nothing is laid over the intake here. */
     const vq = runSQLRows(
         `SELECT TOP 1 ${piInterviewScoreCols()} FROM ParentInterviews pi WHERE pi.StudentId=${id} ORDER BY ${PI_INTERVIEW_ORDER}`,
         parentInterviewEnsureSQL() + 'GO\n');
@@ -12276,13 +12280,8 @@ ELSE
         forms.rows.forEach(f => { formByChild[String(parseInt(f.StudentId, 10))] = String(f.RelPath || ''); });
         const root = findDocRoot();
 
-        // Confirmed risk answers on the family record replace the application's.
-        let famRisk = {};
-        try {
-            const m = family.forChildren(r.rows.map(x => x.Id));
-            Object.keys(m).forEach(k => { if (m[k].risk) famRisk[k] = m[k].risk; });
-        } catch (e) { console.error('[SCORES] family risk answers not read: ' + e.message); famRisk = {}; }
-
+        // Scores come from the application, enrollment row and Parent Interview only. The
+        // family record's risk answers (ChildRiskFactors) are not read (Dec 2026).
         const children = r.rows.map(row => {
             const id = String(row.Id);
             const rel = formByChild[id] || '';
@@ -12290,11 +12289,9 @@ ELSE
             // Only read inside the document library, whatever the stored path says.
             const inside = full && full.toLowerCase().startsWith((path.resolve(root) + path.sep).toLowerCase());
             const fromForm = inside ? weightedScoreFromForm(full) : null;
-            const fr = famRisk[id];
             const src = weightedSourcesFromRow(row);
-            const hasIntake = src.hasIntake || !!fr;
+            const hasIntake = src.hasIntake;
             const intake = src.intake;
-            if (fr) family.RISK_COLS.forEach(c => { if (fr[c]) intake[c] = fr[c]; });
             const enroll = src.enroll;
             const interview = src.interview;
             const hasInterview = src.hasInterview;
