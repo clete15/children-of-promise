@@ -286,44 +286,6 @@
                         </div>
                     </div>
 
-                    <!-- Parents / Guardians. The family record (Households + Guardians), shared by
-                         siblings, so a phone number is changed once for every child in the family.
-                         Read by the Parent Interview prefill, the permission slip, the parent portal
-                         and the PI enrollment spreadsheet. Saved by Update Student. -->
-                    <div class="card" id="famCard" style="grid-column: 1 / -1;">
-                        <div class="card-title fam-title">
-                            <span>Parents / Guardians</span>
-                            <span class="fam-shared" id="famShared"></span>
-                            <button type="button" class="btn btn-secondary fam-mini" onclick="openBackfill()"
-                                    title="One-time setup: build family records for children already enrolled, from their applications and Parent Interviews">Set up family records&hellip;</button>
-                        </div>
-                        <div class="fam-note" id="famNewNote" style="display:none;">Parents and application answers are added once the student is saved. When enrolling from the waiting list they are copied from the family&rsquo;s application automatically.</div>
-                        <div id="famBody">
-                            <div id="famGuardians"></div>
-                            <button type="button" class="btn btn-secondary fam-mini" id="famAddBtn" onclick="addGuardian()">+ Add parent / guardian</button>
-                            <div class="fam-sub">Family address</div>
-                            <div class="fam-addr">
-                                <div class="form-group"><label>Address</label><input type="text" data-hh="Address" maxlength="300"></div>
-                                <div class="form-group"><label>City</label><input type="text" data-hh="City" maxlength="100"></div>
-                                <div class="form-group"><label>State</label><input type="text" data-hh="State" maxlength="40"></div>
-                                <div class="form-group"><label>ZIP</label><input type="text" data-hh="Zip" maxlength="20"></div>
-                            </div>
-                            <div class="fam-link">
-                                <label for="famLinkSel">Sibling of a child already here?</label>
-                                <select id="famLinkSel"><option value="">Choose their family&hellip;</option></select>
-                                <button type="button" class="btn btn-secondary fam-mini" onclick="linkToFamily()">Use that family</button>
-                                <button type="button" class="btn btn-secondary fam-mini" id="famSeparateBtn" onclick="separateFamily()" style="display:none;"
-                                        title="Give this child their own copy of the family details, so they can differ from the siblings'">Separate from siblings</button>
-                            </div>
-                        </div>
-                        <div class="fam-status" id="famStatus" aria-live="polite"></div>
-                    </div>
-
-                    <!-- The "Application & Priority Answers" card was removed here (Dec 2026). Those
-                         answers come from the family's pre-enrollment application (the Weighted
-                         Eligibility form and score read it) and are confirmed on the Parent Interview.
-                         This form no longer holds a third copy. -->
-
                     <!-- Enrollment -->
                     <div class="card">
                         <div class="card-title">Enrollment Details</div>
@@ -360,6 +322,41 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Parents / Guardians. The family record (Households + Guardians), shared by
+                         siblings, so a phone number is changed once for every child in the family.
+                         Read by the Parent Interview prefill, the permission slip, the parent portal
+                         and the PI enrollment spreadsheet. Saved by Update Student. -->
+                    <div class="card" id="famCard" style="grid-column: 1 / -1;">
+                        <div class="card-title fam-title">
+                            <span>Parents / Guardians</span>
+                            <span class="fam-shared" id="famShared"></span>
+                            <button type="button" class="btn btn-secondary fam-mini" onclick="openBackfill()"
+                                    title="One-time setup: build family records for children already enrolled, from their applications and Parent Interviews">Set up family records&hellip;</button>
+                        </div>
+                        <div class="fam-note" id="famNewNote" style="display:none;">Parents and application answers are added once the student is saved. When enrolling from the waiting list they are copied from the family&rsquo;s application automatically.</div>
+                        <div id="famBody">
+                            <div id="famGuardians"></div>
+                            <button type="button" class="btn btn-secondary fam-mini" id="famAddBtn" onclick="addGuardian()">+ Add parent / guardian</button>
+                            <div class="fam-sub">Family address</div>
+                            <div class="fam-addr">
+                                <div class="form-group"><label>Address</label><input type="text" data-hh="Address" maxlength="300"></div>
+                                <div class="form-group"><label>City</label><input type="text" data-hh="City" maxlength="100"></div>
+                                <div class="form-group"><label>State</label><input type="text" data-hh="State" maxlength="40"></div>
+                                <div class="form-group"><label>ZIP</label><input type="text" data-hh="Zip" maxlength="20"></div>
+                            </div>
+                            <div class="fam-link">
+                                <button type="button" class="btn btn-secondary fam-mini" id="famSeparateBtn" onclick="separateFamily()" style="display:none;"
+                                        title="Give this child their own copy of the family details, so they can differ from the siblings'">Separate from siblings</button>
+                            </div>
+                        </div>
+                        <div class="fam-status" id="famStatus" aria-live="polite"></div>
+                    </div>
+
+                    <!-- The "Application & Priority Answers" card was removed here (Dec 2026). Those
+                         answers come from the family's pre-enrollment application (the Weighted
+                         Eligibility form and score read it) and are confirmed on the Parent Interview.
+                         This form no longer holds a third copy. -->
 
                     <!-- Program flags -->
                     <div class="card" style="grid-column: 1 / -1;">
@@ -1249,7 +1246,7 @@ function markFamDirty() {
     famStatus('Unsaved changes. Press Update Student to save them.', 'warn');
 }
 ['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
-    if (e.target && e.target.closest && e.target.closest('#famBody') && e.target.id !== 'famLinkSel') markFamDirty();
+    if (e.target && e.target.closest && e.target.closest('#famBody')) markFamDirty();
 }));
 window.addEventListener('beforeunload', e => { if (famDirty) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1269,15 +1266,11 @@ async function loadFamily(studentId) {
     famStatus('Loading\u2026');
     famEnable(false);
     try {
-        const [res, hh] = await Promise.all([
-            apiFetch('/api/family/' + encodeURIComponent(studentId)),
-            famHouseholds ? Promise.resolve(null) : apiFetch('/api/family-households')
-        ]);
+        const res = await apiFetch('/api/family/' + encodeURIComponent(studentId));
         if (seq !== famLoadSeq) return;                       // another child was opened meanwhile
         if (res.status === 401 || res.status === 403) throw new Error('a centre administrator sign-in is needed to see the family details');
         const d = await res.json().catch(() => ({}));
         if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
-        if (hh) { const h = await hh.json().catch(() => ({})); famHouseholds = (hh.ok && h.households) ? h.households : []; }
         fam = d;
         renderFamily();
         famEnable(true);
@@ -1286,7 +1279,6 @@ async function loadFamily(studentId) {
         if (famSuggested) notes.push('Filled in from ' + (sg.familySource || 'our records')
             + '. Not saved yet: check it, then press Update Student to keep it.');
         if (sg.familyCheck && !fam.guardians.length) notes.push(sg.familyCheck);
-        if (sg.joinHouseholdId && !fam.guardians.length) notes.push('A brother or sister is already here with the same parent. Choose their family below and press \u201cUse that family\u201d instead of saving a second copy.');
         if (fam.suggestError) notes.push('Could not read the application/interview to fill this in: ' + fam.suggestError);
         if (!notes.length && !fam.guardians.length) notes.push('No parent or guardian found in our records. Add one here.');
         famStatus(notes.join(' '), notes.length ? (fam.suggestError || sg.familyCheck ? 'err' : 'warn') : '');
@@ -1355,12 +1347,6 @@ function renderFamily() {
         ? 'Shared with ' + sib.map(s => s.name + (s.active ? '' : ' (left)')).join(', ') + '. Changes apply to all of them.'
         : '';
     document.getElementById('famSeparateBtn').style.display = sib.length ? '' : 'none';
-    const sel = document.getElementById('famLinkSel');
-    const mine = fam.household ? String(fam.household.Id) : '';
-    sel.innerHTML = '<option value="">Choose their family\u2026</option>' + (famHouseholds || [])
-        .filter(h => String(h.id) !== mine)
-        .map(h => '<option value="' + escapeHtml(h.id) + '">' + escapeHtml((h.guardian || 'No parent named') + ' \u2014 ' + h.children) + '</option>').join('');
-    if (useSgFamily && sg.joinHouseholdId) sel.value = String(sg.joinHouseholdId);
 
 }
 
@@ -1387,15 +1373,6 @@ async function saveFamilyIfDirty(studentId) {
     } catch (e) { return { ok: false, error: e.message }; }
 }
 
-async function linkToFamily() {
-    const sel = document.getElementById('famLinkSel');
-    if (!fam || !famFor || !sel.value) return showNotification('Choose the sibling\u2019s family first.', 'error');
-    if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;
-    const label = sel.options[sel.selectedIndex].textContent;
-    if (!confirm('Put this child in the family of ' + label + '?\n\nThey will share those parents and that address. '
-        + 'The parents now shown for this child are replaced by that family\u2019s.')) return;
-    await famLinkCall({ householdId: parseInt(sel.value, 10) }, 'Joined the family of ' + label + '.');
-}
 async function separateFamily() {
     if (!fam || !famFor) return;
     if (famDirty && !confirm('Your unsaved changes to this child\u2019s parents and answers will be lost. Continue?')) return;

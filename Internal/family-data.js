@@ -282,12 +282,18 @@ module.exports = function makeFamilyData({ runSQL, runSQLRows, esc, parseLooseDa
                 const m = matchApplication(kid, apps, parseDate);
                 if (m) { app = applicationsFull([m.app.Id])[0] || null; tier = m.tier; }
             }
-            const g = iv ? iv.guardians : (app ? [guardianFromApp(app)].filter(x => x.FirstName || x.LastName) : []);
+            let g = iv ? iv.guardians : (app ? [guardianFromApp(app)].filter(x => x.FirstName || x.LastName) : []);
+            let fromSlip = false;
+            // Neither an interview nor an application names a parent: the permission slip may.
+            if (!g.length) {
+                const sl = slipGuardians([id])[String(id)];
+                if (sl) { g = [sl]; fromSlip = true; }
+            }
             if (g.length) {
                 out.guardians = g.map(x => { const o = {}; GUARDIAN_COLS.forEach(([c]) => { o[c] = clean(x[c]); }); o.Source = x.Source; return o; });
                 out.household = iv && (iv.household.Address || iv.household.City) ? iv.household : (app ? householdFromApp(app) : null);
-                out.familySource = iv ? 'the Parent Interview' : 'the pre-enrollment application';
-                if (app && tier >= 3) out.familyCheck = 'The application was matched to this child loosely (' + TIER_LABEL[tier]
+                out.familySource = iv ? 'the Parent Interview' : (fromSlip ? 'the permission slip' : 'the pre-enrollment application');
+                if (app && !fromSlip && tier >= 3) out.familyCheck = 'The application was matched to this child loosely (' + TIER_LABEL[tier]
                     + ': "' + clean(app.ChildName) + '"). Check it is this child\u2019s family before saving.';
                 const key = contactKey(g[0]);
                 const hid = key ? householdByContact(key) : 0;
@@ -690,6 +696,26 @@ SELECT 'FAMILY_GROUP=' + CAST(@h AS VARCHAR(12));`;
         return n.length >= 3 && /[a-z]/i.test(n) && !/^(n\/?a|none|parent|guardian|mom|dad|test)$/i.test(n) ? n : '';
     }
 
+    /* The parent named on each child's newest permission slip, for many children in one read:
+       { [studentId]: guardian }. Same name checks as slipParentName(). A slip names only the
+       parent, so the guardian carries no phone, email or address; it is the last place we
+       look, after the Parent Interview and the application. */
+    function slipGuardians(studentIds) {
+        const list = rows(`SELECT x.StudentId, x.ParentName, x.ParentSignature FROM (
+                SELECT StudentId, ISNULL(ParentName,'') AS ParentName, ISNULL(CAST(ParentSignature AS NVARCHAR(300)),'') AS ParentSignature,
+                       ROW_NUMBER() OVER (PARTITION BY StudentId ORDER BY ISNULL(UpdatedAt, CreatedAt) DESC, Id DESC) AS rn
+                FROM PermissionSlips WHERE StudentId IN (${idList(studentIds)})
+            ) x WHERE x.rn = 1`, 'the permission slips');
+        const out = {};
+        list.forEach(r => {
+            const n = clean(r.ParentName) || (/^data:/i.test(clean(r.ParentSignature)) ? '' : clean(r.ParentSignature));
+            if (!(n.length >= 3 && /[a-z]/i.test(n) && !/^(n\/?a|none|parent|guardian|mom|dad|test)$/i.test(n))) return;
+            out[String(r.StudentId)] = Object.assign(splitName(n), { Relationship: '', Phone: '', Email: '', Employer: '', WorkPhone: '',
+                Language: '', TranslatorNeeded: '', Source: 'permission slip' });
+        });
+        return out;
+    }
+
     /* A form staff (or a parent) just saved about this child: copy what it says into the
        family record WHERE THE FAMILY RECORD IS BLANK. The family record is the source of
        truth; a form only fills its gaps, never overwrites it.
@@ -824,6 +850,7 @@ SELECT 'FAMILY_FILLED=' + CAST(ISNULL(@h,0) AS VARCHAR(12));`;
                                FROM PreEnrollment`, 'the applications');
             const haveRisk = new Set(rows(`SELECT StudentId FROM dbo.ChildRiskFactors`, 'the risk answers').map(r => String(r.StudentId)));
             const ivw = interviewGuardians(kids.map(k => k.Id));
+            const slips = slipGuardians(kids.map(k => k.Id));
             const matches = {};
             kids.forEach(k => { matches[String(k.Id)] = matchApplication(k, apps, parseDate); });
             const full = {};
@@ -843,7 +870,9 @@ SELECT 'FAMILY_FILLED=' + CAST(ISNULL(@h,0) AS VARCHAR(12));`;
                 const certain = !!m && m.tier <= 2;
                 const appGuardian = app ? guardianFromApp(app) : null;
                 const appHasName = !!(appGuardian && (appGuardian.FirstName || appGuardian.LastName));
-                const proposed = iv ? iv.guardians : (appHasName ? [appGuardian] : []);
+                // The permission slip is the last resort, only when nothing else names a parent.
+                const slip = (!iv && !appHasName) ? slips[String(k.Id)] : null;
+                const proposed = iv ? iv.guardians : (appHasName ? [appGuardian] : (slip ? [slip] : []));
                 const addr = iv && (iv.household.Address || iv.household.City) ? iv.household : (app ? householdFromApp(app) : null);
                 return {
                     id: k.Id, name: (clean(k.First_Name) + ' ' + clean(k.Last_Name)).trim(),
@@ -851,7 +880,7 @@ SELECT 'FAMILY_FILLED=' + CAST(ISNULL(@h,0) AS VARCHAR(12));`;
                     householdId: parseInt(k.HouseholdId, 10) || 0, hasRisk: haveRisk.has(String(k.Id)),
                     application: app ? { id: app.Id, tier: m.tier, how: TIER_LABEL[m.tier], childName: clean(app.ChildName),
                         birthDate: clean(app.ChildBirthDate), parent: fullName(appGuardian), submittedAt: clean(app.SubmittedAt) } : null,
-                    guardianSource: iv ? 'parent interview' : (appHasName ? 'application' : ''),
+                    guardianSource: iv ? 'parent interview' : (appHasName ? 'application' : (slip ? 'permission slip' : '')),
                     /* The interview is keyed to the child, so it is always certain; parents taken from
                        an application only at tiers 1-2. The answers follow the Weighted Eligibility
                        form's own matching, which the program already relies on, so they need no
