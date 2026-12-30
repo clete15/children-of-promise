@@ -375,10 +375,11 @@ function coverChoices(exclude) {
 // returns). Kept as an empty map so the folding machinery stays available.
 const GROUP_OVERRIDE = {};
 /* Staff hidden from the scheduler ONLY (their records are untouched) — matched by first
-   name, case-insensitive. Janelle is out on injury leave; Sara and Pamela are not on
-   the weekly chart; Clete is IT/admin, not classroom staff. Remove a name to bring that
-   person back. */
-const HIDE_FROM_SCHEDULE = ['janell', 'janelle', 'sara', 'pamela', 'clete'];
+   name, case-insensitive. Sara and Pamela are not on the weekly chart; Clete is IT/admin,
+   not classroom staff. Remove a name to bring that person back. Janell was hidden here
+   during her injury leave and was brought back on 30 Dec 2026 (she is linked to room 6,
+   Pre-School PFA, so she shows in that section). */
+const HIDE_FROM_SCHEDULE = ['sara', 'pamela', 'clete'];
 
 /* Everyone's STANDING week, by lowercase first name — the starting point the "Fill from
    standing schedule" button writes into whichever week is on screen. Taken from the
