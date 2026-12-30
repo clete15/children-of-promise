@@ -149,6 +149,7 @@
     <button class="btn-all" id="btnAll" style="display:none;" title="Create a plan for every teaching staff member who has none for the selected year, filled in from their credential record">Create plans for everyone</button>
     <button class="btn-print" onclick="window.print()">🖨️ Print</button>
     <button class="btn-pdr" id="btnPdr" title="Download this person's most recent Gateways PDR on file">⬇ Current PDR</button>
+    <button class="btn-pdr" id="btnPdrAll" title="Download the most recent PDR for everyone who gets a plan, one file each">⬇ All PDRs</button>
     <span id="msg" class="hint"></span>
     <span id="planStat" class="hint" style="flex:1 1 100%;"></span>
     <div style="flex:1 1 100%;font-size:8.5pt;color:#94a3b8;">
@@ -862,6 +863,36 @@ async function downloadPdr() {
     finally { btn.disabled = false; }
 }
 $('btnPdr').addEventListener('click', downloadPdr);
+
+/* Download every plan person's newest PDR, one file each, named after the person. The
+   browser asks once to allow several downloads; say Allow. People with no PDR on file, or
+   whose PDR could not be read, are listed at the end rather than skipped silently. */
+async function downloadAllPdrs() {
+    const people = STAFF.filter(isPlanStaff);
+    if (!people.length) return;
+    const btn = $('btnPdrAll'); btn.disabled = true;
+    const got = [], none = [], bad = [];
+    try {
+        for (const s of people) {
+            msg('Downloading PDRs\u2026 ' + (got.length + none.length + bad.length + 1) + ' of ' + people.length + ' (' + s.Name + ')');
+            const p = await readPdr(s.Id);
+            if (!p.ok) { bad.push(s.Name + ' (' + p.error + ')'); continue; }
+            if (!p.found || !p.rel) { none.push(s.Name); continue; }
+            const r = await api('/api/staff-file-download?path=' + encodeURIComponent(p.rel));
+            if (!r.ok) { bad.push(s.Name + ' (HTTP ' + r.status + ')'); continue; }
+            const url = URL.createObjectURL(await r.blob());
+            const a = document.createElement('a');
+            a.href = url; a.download = s.Name + ' - PDR' + (p.printed ? ' printed ' + p.printed.replace(/\//g, '-') : '') + '.pdf';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            got.push(s.Name);
+            await new Promise(res => setTimeout(res, 700));   // spacing, so the browser keeps every file
+        }
+    } finally { btn.disabled = false; }
+    msg('Downloaded ' + got.length + ' PDR(s).' + (none.length ? ' No PDR on file: ' + none.join(', ') + '.' : '')
+        + (bad.length ? ' Could not download: ' + bad.join('; ') + '.' : ''));
+}
+$('btnPdrAll').addEventListener('click', downloadAllPdrs);
 
 $('btnAll').addEventListener('click', createAllPlans);
 $('btnAddGoal').addEventListener('click', () => {
