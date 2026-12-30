@@ -523,7 +523,12 @@
                 {
                     title: 'Applicability',
                     fields: [
-                        { key: 'notApplicable', label: 'No Referral Needed for This Family', type: 'select', options: YES_NO },
+                        /* Asked the natural way round ("is a referral needed?") but STORED as before:
+                           the column is still NotApplicable, so "Yes" there still means no referral
+                           was needed. Each option's value is the stored word; only its label is
+                           flipped, so every existing record reads correctly and nothing migrates. */
+                        { key: 'notApplicable', label: 'Is a Referral Needed for This Family?', type: 'select',
+                          options: ['', { value: 'No', label: 'Yes \u2014 a referral is needed' }, { value: 'Yes', label: 'No \u2014 no referral is needed' }] },
                         { key: 'notApplicableReason', label: 'Basis for That Determination', type: 'textarea', full: true, placeholder: 'Why no referral was required. Leave the rest of the form blank if this applies.' }
                     ]
                 },
@@ -636,8 +641,12 @@
                 + '<textarea id="' + id + '"' + ph + '></textarea></div>';
         }
         if (f.type === 'select') {
-            const opts = f.options.map(o =>
-                '<option value="' + escHtml(o) + '">' + escHtml(o || '\u2014 select \u2014') + '</option>').join('');
+            // An option is a plain string, or { value, label } when what is shown differs from what is stored.
+            const opts = f.options.map(o => {
+                const val = (o && typeof o === 'object') ? o.value : o;
+                const text = (o && typeof o === 'object') ? o.label : o;
+                return '<option value="' + escHtml(val) + '">' + escHtml(text || '\u2014 select \u2014') + '</option>';
+            }).join('');
             return '<div class="' + cls + '"><label>' + escHtml(f.label) + '</label>'
                 + '<select id="' + id + '">' + opts + '</select></div>';
         }
