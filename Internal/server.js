@@ -1816,13 +1816,8 @@ GO
    apart from the person's own StaffSchedule row. A staff member who substitutes for a day is
    therefore never moved out of their own room: their own row stays exactly as it was, and the
    room they covered shows an extra line for the hours they were there. Room is one of the
-   scheduler's classroom section labels. Times only: a blank day means not covering.
-
-   Since Dec 2026 a section is one classroom from Classrooms & Staffing, keyed "R<RoomNumber>"
-   (e.g. "R6"), so a new room needs no code change. The old hand-made group names are still
-   accepted so older rows stay valid; the scheduler reads them as that group's first room. */
-const COVERAGE_LEGACY_ROOMS = ['Infants', 'Toddlers', 'Toddler2s', 'Preschool', 'Afterschool'];
-const isCoverageRoom = room => /^R\d{1,4}$/.test(room) || COVERAGE_LEGACY_ROOMS.indexOf(room) !== -1;
+   scheduler's classroom section labels. Times only: a blank day means not covering. */
+const COVERAGE_ROOMS = ['Infants', 'Toddlers', 'Toddler2s', 'Preschool', 'Afterschool'];
 function staffScheduleCoverageEnsureSQL() {
     return `IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='StaffScheduleCoverage')
     CREATE TABLE StaffScheduleCoverage (
@@ -11759,7 +11754,7 @@ ELSE
                 if (subName.length < 2) return sendJSON(res, 400, { error: 'Pick a staff member or type the sub\u2019s name.' });
                 staffId = 0;                                    // a sub: identified by name, not by a staff record
             }
-            if (!isCoverageRoom(room)) return sendJSON(res, 400, { error: 'Pick a classroom.' });
+            if (COVERAGE_ROOMS.indexOf(room) === -1) return sendJSON(res, 400, { error: 'Pick a classroom.' });
             const r = runSQL(ensure + `SET NOCOUNT ON;
                 INSERT INTO StaffScheduleCoverage (StaffId,SubName,WeekStart,Room,SchoolYear,Mon,Tue,Wed,Thu,Fri,UpdatedBy)
                 VALUES (${staffId},${staffId ? 'NULL' : esc(subName)},${esc(weekStart)},${esc(room)},${esc(resolveSchoolYear(d.schoolYear))},'','','','','',${by});
