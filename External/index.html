@@ -14,28 +14,116 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     <link rel="stylesheet" href="./styles.css">
     <style>
         html { scroll-behavior: smooth; }
-        /* Gentle bounce on the "scroll down for pictures" arrow. */
-        @keyframes cofp-bounce {
-            0%, 100% { transform: translateY(0); }
-            50%      { transform: translateY(6px); }
-        }
-        .hero-photo {
+
+        /* ── HERO SLIDESHOW ── photos first, full width, on every screen size. */
+        .hero-show {
             position: relative;
-            background: url(,'./images/websitepics/main-building-porch.jpg') center/cover no-repeat;
-            padding: 80px 24px 72px;
-            text-align: center;
+            height: min(74vh, 720px);
+            min-height: 420px;
+            overflow: hidden;
+            background: #1e293b;
             color: white;
             border-bottom: 3px solid var(--accent);
         }
-        .hero-photo::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(to bottom, rgba(30,58,138,0.75) 0%, rgba(37,99,235,0.65) 100%);
+        .hero-show .slide {
+            position: absolute; inset: 0;
+            opacity: 0;
+            transition: opacity 1.2s ease;
         }
-        .hero-photo > * { position: relative; z-index: 1; }
-        .hero-photo h1 { font-size: 2.4rem; font-weight: 800; margin-bottom: 12px; text-shadow: 0 2px 8px rgba(0,0,0,0.3); }
-        .hero-photo p { font-size: 1.1rem; color: rgba(255,255,255,0.9); max-width: 600px; margin: 0 auto 28px; }
+        .hero-show .slide.on { opacity: 1; }
+        .hero-show .slide img {
+            width: 100%; height: 100%;
+            object-fit: cover; display: block;
+            transform: scale(1.0);
+        }
+        /* Slow drift-in on the photo showing, so the page feels alive. */
+        .hero-show .slide.on img { animation: cofp-drift 9s ease-out forwards; }
+        @keyframes cofp-drift { from { transform: scale(1.0); } to { transform: scale(1.07); } }
+
+        /* Darken the bottom-left so the text reads on any photo. */
+        .hero-show::after {
+            content: ''; position: absolute; inset: 0; pointer-events: none;
+            background:
+                linear-gradient(to top, rgba(15,23,42,0.82) 0%, rgba(15,23,42,0.35) 42%, rgba(15,23,42,0) 70%),
+                linear-gradient(to right, rgba(15,23,42,0.45) 0%, rgba(15,23,42,0) 60%);
+            z-index: 1;
+        }
+        .hero-copy {
+            position: absolute; z-index: 2;
+            left: 0; right: 0; bottom: 0;
+            max-width: 1100px; margin: 0 auto;
+            padding: 0 32px 64px;
+        }
+        .hero-copy h1 {
+            font-size: 2.6rem; font-weight: 800; line-height: 1.15;
+            max-width: 620px; margin-bottom: 10px;
+            text-shadow: 0 2px 12px rgba(0,0,0,0.45);
+        }
+        .hero-copy p {
+            font-size: 1.1rem; color: rgba(255,255,255,0.92);
+            max-width: 560px; margin-bottom: 22px;
+            text-shadow: 0 1px 8px rgba(0,0,0,0.5);
+        }
+        .hero-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+        .hero-btn {
+            display: inline-block; padding: 13px 28px; border-radius: var(--radius);
+            font-weight: 700; font-size: 0.95rem; text-decoration: none;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.3); transition: transform 0.15s;
+        }
+        .hero-btn:hover { transform: translateY(-2px); }
+        .hero-btn.primary { background: var(--accent); color: #1e293b; }
+        .hero-btn.ghost { background: rgba(255,255,255,0.14); color: white; border: 1.5px solid rgba(255,255,255,0.7); backdrop-filter: blur(4px); }
+
+        /* Caption of the photo showing, plus the controls, along the bottom edge. */
+        .hero-caption {
+            position: absolute; z-index: 2; right: 24px; top: 20px;
+            background: rgba(15,23,42,0.55); backdrop-filter: blur(4px);
+            padding: 5px 12px; border-radius: 999px;
+            font-size: 0.78rem; font-weight: 600; color: rgba(255,255,255,0.95);
+        }
+        .hero-controls {
+            position: absolute; z-index: 3; left: 0; right: 0; bottom: 18px;
+            display: flex; justify-content: center; align-items: center; gap: 8px;
+        }
+        .hero-dot {
+            width: 9px; height: 9px; border-radius: 50%; border: none; padding: 0;
+            background: rgba(255,255,255,0.45); cursor: pointer; transition: background 0.2s, transform 0.2s;
+        }
+        .hero-dot.on { background: white; transform: scale(1.3); }
+        .hero-pause {
+            margin-left: 8px; width: 26px; height: 26px; border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.6); background: rgba(15,23,42,0.4);
+            color: white; font-size: 0.7rem; cursor: pointer; line-height: 1;
+        }
+        .hero-arrow {
+            position: absolute; z-index: 3; top: 50%; transform: translateY(-50%);
+            width: 44px; height: 44px; border-radius: 50%; border: none; cursor: pointer;
+            background: rgba(15,23,42,0.35); color: white; font-size: 1.4rem; line-height: 1;
+            backdrop-filter: blur(4px); transition: background 0.15s;
+        }
+        .hero-arrow:hover { background: rgba(15,23,42,0.6); }
+        .hero-arrow.prev { left: 16px; }
+        .hero-arrow.next { right: 16px; }
+        .hero-dot:focus-visible, .hero-arrow:focus-visible, .hero-pause:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+        /* ── HIGHLIGHTS ── the four facts, as one compact strip under the photos. */
+        .highlights {
+            max-width: 1100px; margin: 0 auto; padding: 22px 24px 4px;
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+        }
+        .hl {
+            display: flex; gap: 12px; align-items: flex-start;
+            background: white; border: 1px solid var(--border); border-radius: var(--radius);
+            padding: 14px 16px; box-shadow: var(--shadow);
+        }
+        .hl .icon { font-size: 1.6rem; line-height: 1; }
+        .hl h3 { font-size: 0.88rem; color: var(--primary); font-weight: 700; margin-bottom: 2px; }
+        .hl p { font-size: 0.8rem; color: var(--text-muted); line-height: 1.45; }
+
+        @media (prefers-reduced-motion: reduce) {
+            .hero-show .slide { transition: none; }
+            .hero-show .slide.on img { animation: none; }
+        }
 
         /* Gallery */
         .gallery-section { max-width: 1100px; margin: 0 auto; padding: 48px 24px; }
@@ -49,9 +137,25 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         .gallery-item img { width: 100%; height: 200px; object-fit: cover; display: block; }
         .gallery-item .caption { padding: 10px 14px; background: white; font-size: 0.82rem; font-weight: 600; color: var(--text); }
 
+        @media (max-width: 900px) {
+            .highlights { grid-template-columns: repeat(2, 1fr); }
+        }
         @media (max-width: 640px) {
-            .hero-photo { padding: 56px 20px 48px; }
-            .hero-photo h1 { font-size: 1.7rem; }
+            /* Phone: the photo fills most of the first screen, text sits over its foot. */
+            .hero-show { height: 66vh; height: 66svh; min-height: 380px; }
+            .hero-copy { padding: 0 20px 54px; text-align: center; }
+            .hero-copy h1 { font-size: 1.75rem; margin-left: auto; margin-right: auto; }
+            .hero-copy p { font-size: 0.95rem; margin: 0 auto 16px; }
+            .hero-btns { justify-content: center; }
+            .hero-btn { padding: 11px 20px; font-size: 0.88rem; }
+            .hero-arrow { display: none; }            /* swipe instead */
+            .hero-caption { right: 12px; top: 12px; font-size: 0.72rem; }
+            /* The four facts scroll sideways in one row instead of stacking two by two. */
+            .highlights {
+                display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
+                gap: 10px; padding: 16px 20px 6px; -webkit-overflow-scrolling: touch;
+            }
+            .hl { flex: 0 0 78%; scroll-snap-align: start; }
             .gallery-grid { grid-template-columns: 1fr 1fr; }
             .gallery-item img { height: 150px; }
         }
@@ -85,40 +189,62 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <a href="./summer.html">Summer Program</a>
 </nav>
 
-<!-- HERO WITH PHOTO BACKGROUND -->
-<div class="hero-photo">
-    <h1>Welcome to Children Of Promise</h1>
-    <p>Christian Dayschool serving families in Millstadt and surrounding communities since 1987.</p>
-    <div class="info-grid" style="margin: 28px auto 32px; max-width: 820px;">
-        <div class="info-card">
-            <div class="icon">🏡</div>
-            <h3>9 Acres in Millstadt, IL</h3>
-            <p>Beautiful outdoor space for activities alongside our early childhood programs.</p>
-        </div>
-        <div class="info-card">
-            <div class="icon">👶</div>
-            <h3>Birth to School Age</h3>
-            <p>Programs for infants, toddlers, 2-year olds, pre-school, and before &amp; afterschool / summer.</p>
-        </div>
-        <div class="info-card">
-            <div class="icon">📍</div>
-            <h3>Centrally Located</h3>
-            <p>Within 10 miles of Belleville, Dupo, and Cahokia Heights.</p>
-        </div>
-        <div class="info-card">
-            <div class="icon">📋</div>
-            <h3>DCFS Licensed</h3>
-            <p>Fully licensed and committed to the highest standards of early childhood care.</p>
+<!-- HERO SLIDESHOW: the campus photos are the first thing a visitor sees. Each slide is a
+     real <img>, so the first one loads immediately (no JavaScript needed to see it) and the
+     rest load lazily. Swipe on a phone, arrows/dots on a computer; it pauses when the
+     visitor interacts, and honours "reduce motion". -->
+<section class="hero-show" id="heroShow" aria-roledescription="carousel" aria-label="Photos of our campus">
+    <div class="slide on" data-caption="Our main center at sunset">
+        <img src="./images/websitepics/main-center-1.jpg" alt="The main Children Of Promise building at sunset, with a wide lawn in front" fetchpriority="high">
+    </div>
+    <div class="slide" data-caption="9 acres to run and explore">
+        <img src="./images/websitepics/property.jpg" alt="Open lawn and shade trees on the 9-acre property" loading="lazy">
+    </div>
+    <div class="slide" data-caption="Pre-school playground">
+        <img src="./images/websitepics/playground-1.jpg" alt="Fenced playground with a climbing structure and yellow slide, open fields beyond" loading="lazy">
+    </div>
+    <div class="slide" data-caption="Pre-school playground">
+        <img src="./images/websitepics/playground-2.jpg" alt="Playground with a riding track and climbers beside the building, a large shade tree beyond the fence" loading="lazy">
+    </div>
+    <div class="slide" data-caption="Pre-school classroom">
+        <img src="./images/websitepics/preschool-classroom-1.jpg" alt="Bright pre-school classroom with small tables and learning centers" loading="lazy">
+    </div>
+    <div class="slide" data-caption="Infant classroom">
+        <img src="./images/websitepics/infant-1-classroom.jpg" alt="Infant classroom" loading="lazy">
+    </div>
+    <div class="slide" data-caption="2 year old building">
+        <img src="./images/websitepics/2yr-building.jpg" alt="The 2 year old building" loading="lazy">
+    </div>
+    <div class="slide" data-caption="Toddler classroom">
+        <img src="./images/websitepics/toddler-classroom.jpg" alt="Toddler classroom" loading="lazy">
+    </div>
+    <div class="slide" data-caption="Our front porch">
+        <img src="./images/websitepics/main-building-porch.jpg" alt="Front porch of the main building" loading="lazy">
+    </div>
+
+    <div class="hero-caption" id="heroCaption" aria-live="polite">Our main center at sunset</div>
+
+    <div class="hero-copy">
+        <h1>Welcome to Children Of Promise</h1>
+        <p>Christian Dayschool on 9 acres in Millstadt, serving families since 1987. Infants through school age.</p>
+        <div class="hero-btns">
+            <a href="./preenrollment.html" class="hero-btn primary">Start Pre-Enrollment</a>
+            <a href="#our-facility" class="hero-btn ghost">See all photos</a>
         </div>
     </div>
-    <a href="./preenrollment.html" class="btn" style="display:inline-block;background:var(--accent);color:#1e293b;padding:13px 36px;border-radius:var(--radius);font-weight:700;text-decoration:none;font-size:0.95rem;box-shadow:0 4px 12px rgba(0,0,0,0.2);transition:transform 0.15s;">Start Pre Enrollment</a>
 
-    <!-- Points visitors at the facility photos further down the page. -->
-    <a href="#our-facility" style="display:block;margin-top:18px;color:rgba(255,255,255,0.92);text-decoration:none;font-size:0.9rem;font-weight:600;">
-        Scroll down for pictures of our facilities
-        <div style="font-size:1.6rem;line-height:1;margin-top:4px;animation:cofp-bounce 1.8s ease-in-out infinite;">↓</div>
-    </a>
-</div>
+    <button type="button" class="hero-arrow prev" aria-label="Previous photo">&#8249;</button>
+    <button type="button" class="hero-arrow next" aria-label="Next photo">&#8250;</button>
+    <div class="hero-controls" id="heroDots"></div>
+</section>
+
+<!-- The four facts, compact: one row on a computer, a sideways swipe on a phone. -->
+<section class="highlights" aria-label="At a glance">
+    <div class="hl"><div class="icon">🏡</div><div><h3>9 Acres in Millstadt, IL</h3><p>Beautiful outdoor space alongside our early childhood programs.</p></div></div>
+    <div class="hl"><div class="icon">👶</div><div><h3>Birth to School Age</h3><p>Infants, toddlers, 2-year olds, pre-school, before &amp; afterschool and summer.</p></div></div>
+    <div class="hl"><div class="icon">📍</div><div><h3>Centrally Located</h3><p>Within 10 miles of Belleville, Dupo, and Cahokia Heights.</p></div></div>
+    <div class="hl"><div class="icon">📋</div><div><h3>DCFS Licensed</h3><p>Fully licensed and committed to the highest standards of care.</p></div></div>
+</section>
 
 <!-- PHOTO GALLERY -->
 <div class="gallery-section" id="our-facility">
@@ -247,6 +373,75 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <p class="footer-brand">Children Of Promise Christian Dayschool</p>
     <p>Millstadt, IL &nbsp;|&nbsp; <a href="tel:6185387527">618-538-7527</a> &nbsp;|&nbsp; <a href="mailto:childrenofpromise.millstadt@outlook.com">childrenofpromise.millstadt@outlook.com</a></p>
 </footer>
+
+<script>
+/* Hero slideshow. Plain JS, no library. Advances every 6 s; stops for good once the
+   visitor picks a photo themselves, and never auto-advances under "reduce motion". */
+(function () {
+    var show = document.getElementById('heroShow');
+    if (!show) return;
+    var slides = Array.prototype.slice.call(show.querySelectorAll('.slide'));
+    var dotsBox = document.getElementById('heroDots');
+    var caption = document.getElementById('heroCaption');
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var i = 0, timer = null, playing = !reduce;
+
+    var dots = slides.map(function (s, n) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'hero-dot' + (n === 0 ? ' on' : '');
+        b.setAttribute('aria-label', 'Photo ' + (n + 1) + ': ' + s.getAttribute('data-caption'));
+        b.addEventListener('click', function () { go(n); stop(); });
+        dotsBox.appendChild(b);
+        return b;
+    });
+    var pauseBtn = document.createElement('button');
+    pauseBtn.type = 'button'; pauseBtn.className = 'hero-pause';
+    dotsBox.appendChild(pauseBtn);
+    function paintPause() {
+        pauseBtn.textContent = playing ? '\u275A\u275A' : '\u25B6';
+        pauseBtn.setAttribute('aria-label', playing ? 'Pause slideshow' : 'Play slideshow');
+    }
+    pauseBtn.addEventListener('click', function () { playing ? stop() : play(); });
+
+    function go(n) {
+        n = (n + slides.length) % slides.length;
+        if (n === i) return;
+        slides[i].classList.remove('on'); dots[i].classList.remove('on');
+        i = n;
+        // Load this photo now if it was lazy, and warm up the next one.
+        slides[i].classList.add('on'); dots[i].classList.add('on');
+        var nxt = slides[(i + 1) % slides.length].querySelector('img');
+        if (nxt) nxt.loading = 'eager';
+        caption.textContent = slides[i].getAttribute('data-caption');
+    }
+    function play() { playing = true; paintPause(); clearInterval(timer); timer = setInterval(function () { go(i + 1); }, 6000); }
+    function stop() { playing = false; paintPause(); clearInterval(timer); }
+
+    show.querySelector('.hero-arrow.prev').addEventListener('click', function () { go(i - 1); stop(); });
+    show.querySelector('.hero-arrow.next').addEventListener('click', function () { go(i + 1); stop(); });
+
+    // Swipe on touch screens.
+    var x0 = null;
+    show.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+    show.addEventListener('touchend', function (e) {
+        if (x0 === null) return;
+        var dx = e.changedTouches[0].clientX - x0; x0 = null;
+        if (Math.abs(dx) > 40) { go(dx < 0 ? i + 1 : i - 1); stop(); }
+    });
+    // Left/right keys when the slideshow has focus.
+    show.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowLeft') { go(i - 1); stop(); }
+        if (e.key === 'ArrowRight') { go(i + 1); stop(); }
+    });
+    // Don't run in a background tab.
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) clearInterval(timer); else if (playing) play();
+    });
+
+    paintPause();
+    if (playing) play();
+})();
+</script>
 
 </body>
 </html>
